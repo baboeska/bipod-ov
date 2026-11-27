@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+
+
 """
 Video event extractor using YOLO/OpenVINO.
 Requires: pip install ultralytics openvino opencv-python tqdm supervision av
@@ -8,11 +10,13 @@ Example:
         -m ./yolo26s_openvino_model/ --sample-sec 2.0
 """
 
+
 import os
 import sys
 import csv
 import argparse
 import av
+import cv2
 import supervision as sv
 from datetime import datetime
 from pathlib import Path
@@ -25,20 +29,27 @@ DEFAULT_SOURCE = "~/Videos"
 DEFAULT_OUTPUT = "~/Video_Events"
 DEFAULT_CONF = 0.40
 DEFAULT_SAMPLE_SEC = 2.0
-DEFAULT_DEVICE = "cpu" # Change to "GPU" if your OpenVINO has iGPU support set up
+DEFAULT_DEVICE = "cpu"
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".mjpg"}
 
 def parse_args():
     parser = argparse.ArgumentParser(prog="bipod-video-ov")
-    parser.add_argument("--input", "-i", default=DEFAULT_SOURCE, help="Source directory of videos")
-    parser.add_argument("--output", "-o", default=DEFAULT_OUTPUT, help="Destination for CSV logs")
-    parser.add_argument("--model", "-m", default=MODEL_PATH, help="Path to OpenVINO model directory")
-    parser.add_argument("--conf", "-c", type=float, default=DEFAULT_CONF, help="Confidence threshold")
-    parser.add_argument("--sample-sec", type=float, default=DEFAULT_SAMPLE_SEC, help="Process 1 frame every X seconds (default: 2.0)")
-    parser.add_argument("--device", default=DEFAULT_DEVICE, help="Inference device: cpu, GPU, etc.")
+    parser.add_argument("--input", "-i", default=DEFAULT_SOURCE)
+    parser.add_argument("--output", "-o", default=DEFAULT_OUTPUT)
+    parser.add_argument("--model", "-m", default=MODEL_PATH)
+    parser.add_argument("--conf", "-c", type=float, default=DEFAULT_CONF)
+    parser.add_argument("--sample-sec", type=float, default=DEFAULT_SAMPLE_SEC, help="Process 1 frame every X seconds")
+    parser.add_argument("--device", default=DEFAULT_DEVICE, help="Inference device: cpu, GPU")
+    
+    # Tiling / Resizing flags
+    parser.add_argument("--mode", choices=["resize", "tile", "auto"], default="auto",
+        help="resize: fast; tile: slow/high accuracy; auto: resize small, tile large (default)")
+    parser.add_argument("--tile-threshold", type=int, default=1000, help="Tile frames larger than this in auto mode")
+    parser.add_argument("--tile-size", type=int, default=640, help="Tile dimensions")
+    parser.add_argument("--tile-overlap", type=int, default=100, help="Tile overlap in pixels")
+    parser.add_argument("--max-edge", type=int, default=1920, help="Downscale frames larger than this before processing")
     return parser.parse_args()
-
 
 def log_failure(log_path, video_path, reason):
     p = Path(log_path)
@@ -50,81 +61,94 @@ def log_failure(log_path, video_path, reason):
             w.writerow(["timestamp", "video_file", "reason"])
         w.writerow([datetime.now().isoformat(timespec="seconds"), str(video_path), reason])
 
+def predict_frame(img, model, conf_thresh, args):
+    """Handles max-edge downscaling and tiling for a single video frame."""
+    long_edge = max(img.shape[:2])
+    
+    if long_edge > args.max_edge:
+        scale = args.max_edge / long_edge
+        new_size = (max(1, int(img.shape[1] * scale)), max(1, int(img.shape[0] * scale)))
+        img = cv2.resize(img, new_size, interpolation=cv2.INTER_AREA)
+        long_edge = args.max_edge
 
-def process_video(video_path, model, conf_thresh, sample_sec, device):
-    """Returns a list of event dictionaries for a single video."""
+    def yolo_predict(arr):
+        results = model.predict(arr, conf=conf_thresh, device=args.device, verbose=False)[0]
+        if results.boxes is None or len(results.boxes) == 0:
+            return sv.Detections.empty()
+        return sv.Detections(
+            xyxy=results.boxes.xyxy.cpu().numpy(),
+            confidence=results.boxes.conf.cpu().numpy(),
+            class_id=results.boxes.cls.cpu().numpy().astype(int)
+        )
+
+    use_tiles = False
+    if args.mode == "tile":
+        use_tiles = True
+    elif args.mode == "auto" and long_edge >= args.tile_threshold:
+        use_tiles = True
+
+    if use_tiles:
+        slicer = sv.InferenceSlicer(
+            callback=yolo_predict,
+            slice_wh=(args.tile_size, args.tile_size),
+            overlap_wh=(args.tile_overlap, args.tile_overlap),
+            overlap_filter=sv.OverlapFilter.NON_MAX_SUPPRESSION,
+        )
+        return slicer(img)
+    else:
+        return yolo_predict(img)
+
+def process_video(video_path, model, args):
     events = []
     
-    try:
-        container = av.open(video_path)
-        stream = container.streams.video[0]
-    except Exception as e:
-        raise ValueError(f"FFmpeg failed to open video: {e}")
+    with av.open(video_path) as container:
+        try:
+            stream = container.streams.video[0]
+        except Exception as e:
+            raise ValueError(f"FFmpeg failed to find a video stream: {e}")
 
-    # Calculate how many frames to skip based on the video's native FPS
-    native_fps = float(stream.average_rate)
-    frames_to_skip = max(1, int(native_fps * sample_sec))
-    
-    # ByteTrack groups detections over time. frame_rate matches our sampling rate.
-    tracker = sv.ByteTrack(frame_rate=max(1, int(1/sample_sec)))
-    
-    active_tracks = {}
-    frame_idx = 0
+        native_fps = float(stream.average_rate)
+        frames_to_skip = max(1, int(native_fps * args.sample_sec))
+        tracker = sv.ByteTrack(frame_rate=max(1, int(1.0 / args.sample_sec)))
+        
+        active_tracks = {}
+        frame_idx = 0
 
-    try:
-        for frame in container.decode(video=0):
-            if frame_idx % frames_to_skip != 0:
+        try:
+            for frame in container.decode(video=0):
+                if frame_idx % frames_to_skip != 0:
+                    frame_idx += 1
+                    continue
+                
+                img = frame.to_ndarray(format="bgr24")
+                timestamp_sec = float(frame.time)
+
+                # Get detections (handling tiling internally)
+                detections = predict_frame(img, model, args.conf, args)
+                
+                # Update tracker
+                detections = tracker.update_with_detections(detections)
+                
+                if detections.tracker_id is not None:
+                    for conf, cls_id, track_id in zip(detections.confidence, detections.class_id, detections.tracker_id):
+                        track_id = int(track_id)
+                        class_name = model.names[int(cls_id)]
+
+                        if track_id not in active_tracks:
+                            active_tracks[track_id] = {
+                                "class_name": str(class_name),
+                                "start_time": timestamp_sec,
+                                "last_seen": timestamp_sec,
+                                "peak_conf": float(conf),
+                            }
+                        else:
+                            active_tracks[track_id]["last_seen"] = timestamp_sec
+                            active_tracks[track_id]["peak_conf"] = max(active_tracks[track_id]["peak_conf"], float(conf))
+
                 frame_idx += 1
-                continue
-            
-            img = frame.to_ndarray(format="bgr24")
-            timestamp_sec = float(frame.time) # Exact time in video
+        except Exception as e:
+            raise ValueError(f"Error during frame decoding: {e}")
 
-            # 1. Run OpenVINO inference
-            results = model.predict(img, conf=conf_thresh, device=device, verbose=False)[0]
-            
-            # 2. Convert Ultralytics Results -> supervision Detections
-            if results.boxes is None or len(results.boxes) == 0:
-                detections = sv.Detections.empty()
-            else:
-                detections = sv.Detections(
-                    xyxy=results.boxes.xyxy.cpu().numpy(),
-                    confidence=results.boxes.conf.cpu().numpy(),
-                    class_id=results.boxes.cls.cpu().numpy().astype(int)
-                )
-            
-            # 3. Update Tracker
-            detections = tracker.update_with_detections(detections)
-            
-            if detections.tracker_id is None:
-                frame_idx += 1
-                continue
-
-            for conf, cls_id, track_id in zip(
-                detections.confidence, detections.class_id, detections.tracker_id
-            ):
-                track_id = int(track_id)
-                class_name = model.names[int(cls_id)]
-
-                if track_id not in active_tracks:
-                    active_tracks[track_id] = {
-                        "class_name": str(class_name),
-                        "start_time": timestamp_sec,
-                        "last_seen": timestamp_sec,
-                        "peak_conf": float(conf),
-                    }
-                else:
-                    active_tracks[track_id]["last_seen"] = timestamp_sec
-                    active_tracks[track_id]["peak_conf"] = max(
-                        active_tracks[track_id]["peak_conf"], float(conf)
-                    )
-
-            frame_idx += 1
-
-    except Exception as e:
-        raise ValueError(f"Error during frame decoding: {e}")
-
-    # Format the final events
     for track_id, t in active_tracks.items():
         duration = t["last_seen"] - t["start_time"]
         events.append({
@@ -139,30 +163,18 @@ def process_video(video_path, model, conf_thresh, sample_sec, device):
         
     return events
 
-
 def main():
     args = parse_args()
-    source_dir = os.path.abspath(os.path.expandvars(os.path.expanduser(args.input)))
-    output_root = os.path.abspath(os.path.expandvars(os.path.expanduser(args.output)))
-    model_path = os.path.abspath(os.path.expandvars(os.path.expanduser(args.model)))
-
-    if not os.path.isdir(source_dir):
-        print(f"Error: source directory does not exist: {source_dir}", file=sys.stderr)
-        return 1
-    if not os.path.exists(model_path):
-        print(f"Error: model path not found: {model_path}", file=sys.stderr)
-        return 1
-
+    source_dir = os.path.abspath(os.path.expanduser(args.input))
+    output_root = os.path.abspath(os.path.expanduser(args.output))
+    model_path = os.path.abspath(os.path.expanduser(args.model))
+    
     os.makedirs(output_root, exist_ok=True)
     CSV_OUT = os.path.join(output_root, "events.csv")
     CSV_ERR = os.path.join(output_root, "failures.csv")
 
     print(f"--> Loading OpenVINO model: {model_path}")
-    try:
-        model = YOLO(model_path, task="detect")
-    except Exception as exc:
-        print(f"Error: could not load model: {exc}", file=sys.stderr)
-        return 1
+    model = YOLO(model_path, task="detect")
 
     print(f"--> Scanning for videos in {source_dir}...")
     all_videos = []
@@ -171,37 +183,26 @@ def main():
             if Path(f).suffix.lower() in VIDEO_EXTENSIONS:
                 all_videos.append(os.path.join(root, f))
     
-    if not all_videos:
-        print("No videos found.")
-        return 0
+    print(f"--> Found {len(all_videos)} videos. Mode: {args.mode}, Sample: {args.sample_sec}s")
 
-    print(f"--> Found {len(all_videos)} videos. Sampling 1 frame every {args.sample_sec}s on device '{args.device}'.")
-
-    # Set up the CSV writer (Append mode so we don't overwrite previous runs)
     file_exists = os.path.exists(CSV_OUT)
     csv_file = open(CSV_OUT, "a", newline="", encoding="utf-8")
-    writer = csv.DictWriter(csv_file, fieldnames=[
-        "video_file", "class_name", "start_time_sec", "end_time_sec", 
-        "duration_sec", "peak_confidence", "track_id"
-    ])
+    writer = csv.DictWriter(csv_file, fieldnames=["video_file", "class_name", "start_time_sec", "end_time_sec", "duration_sec", "peak_confidence", "track_id"])
     if not file_exists:
         writer.writeheader()
 
     for vid_path in tqdm(all_videos, desc="Processing Videos", unit="vid"):
         try:
-            events = process_video(vid_path, model, args.conf, args.sample_sec, args.device)
+            events = process_video(vid_path, model, args)
             for event in events:
                 writer.writerow(event)
-            csv_file.flush() # Ensure data is saved immediately per video
+            csv_file.flush()
         except Exception as e:
             print(f"\n[skip] {os.path.basename(vid_path)}: {e}", file=sys.stderr)
             log_failure(CSV_ERR, vid_path, str(e))
 
     csv_file.close()
     print(f"\nAll done! Events saved to: {CSV_OUT}")
-    if os.path.exists(CSV_ERR):
-        print(f"Failures logged to: {CSV_ERR}")
-
 
 if __name__ == "__main__":
     sys.exit(main())
