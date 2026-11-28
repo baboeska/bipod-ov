@@ -204,6 +204,12 @@ def clamp_long_edge(img, max_edge):
 def build_slicer(model, conf_thresh, device, tile_size, tile_overlap):
     def yolo_predict(arr):
         results = model.predict(arr, conf=conf_thresh, verbose=False, device=device)[0]
+        
+        # --- ADD THIS CHECK ---
+        if results.boxes is None or len(results.boxes) == 0:
+            return sv.Detections.empty()
+        # ----------------------
+            
         return sv.Detections(
             xyxy=results.boxes.xyxy.cpu().numpy(),
             confidence=results.boxes.conf.cpu().numpy(),
@@ -366,7 +372,7 @@ def main():
             except Exception as exc:
                 skipped_count += 1
                 print(f"[copy-fail] {filename}: {exc}", file=sys.stderr)
-                log_failure(LOG_PATH if "LOG_PATH" in globals() else log_path, "copy", img_path, str(exc))
+                log_failure(log_path, "copy", img_path, str(exc))
 
         if time.time() - last_update > 0.5:
             top_classes = ", ".join(f"{name}:{count}" for name, count in class_counts.most_common(3))
