@@ -66,7 +66,7 @@ I believe the critical requirements is AVX2, if you can install Windows 11 witho
 
 ## Install python3
 
-    sudo apt install python3-full
+    sudo apt install python3-full python3-venv -y
 
 ## Create and activate virtual environment
 
