@@ -1,8 +1,10 @@
 # AI BIPOD for Yolo 26s Openvino.
 
-## Batch image processor with object detection.
+## Batch image/video processor with object detection.
 
-This program processes a directory of images for various objects, and then outputs the sorted images into a different directory. It copies, not deletes, so does require slightly greater free space than the size of images to be processed.
+This program primarily processes a directory of images for various objects, and then outputs the sorted images into a different directory. It copies, not deletes, so does require slightly greater free space than the size of images to be processed.
+
+bipod-ov-video.py processes a directory of videos for various objects, and then outputs a .csv file with a record of detections with file name and time stamp of detection presence/absense to a folder of your choosing.
 
 
 5.5-6.6 fps on Ryzen 4650u, 10-13 fps on Core i9 13900H, 30-40 fps on Intel Iris Xe.
