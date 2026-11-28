@@ -21,7 +21,7 @@ Thanks and kind regards to deepseek ai, chatgpt, Gemma4, and google search ai :)
 
 ## 🪟 The Windows Native Setup (PowerShell)
 
-Run the file install-bipod-ov.bat
+Run the file bipod-ov-installer.bat
 
 # OR, manual install
 
@@ -39,7 +39,7 @@ Run the file install-bipod-ov.bat
 5. Install the Dependencies:
    ```powershell
    pip install --upgrade pip
-   pip install ultralytics openvino opencv-python tqdm supervision av
+   pip install ultralytics openvino opencv-python tqdm supervision av trackers
    ```
 6. Export the Model:
    You can run the Python snippet directly in PowerShell like this:
