@@ -22,7 +22,7 @@ from tqdm import tqdm
 from ultralytics import YOLO
 
 # --- CONFIGURATION ---
-MODEL_PATH = "~/yolo26s_openvino_model"
+MODEL_PATH = "./yolo26s_openvino_model"
 DEFAULT_SOURCE = "~/Videos"
 DEFAULT_OUTPUT = "~/Video_Events"
 DEFAULT_CONF = 0.40
