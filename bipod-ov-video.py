@@ -149,7 +149,6 @@ def process_video(video_path, model, args, snapshot_dir):
         except Exception as e:
             raise ValueError(f"FFmpeg failed to find a video stream: {e}")
 
-        native_fps = float(stream.average_rate)
         if stream.average_rate is None:
             raise ValueError(
                 "Could not determine the video's average frame rate"
@@ -162,10 +161,10 @@ def process_video(video_path, model, args, snapshot_dir):
                 f"Invalid video frame rate: {native_fps}"
             )
 
-    frames_to_skip = max(
-        1,
-        int(native_fps * args.sample_sec)
-    )
+        frames_to_skip = max(
+            1,
+            int(native_fps * args.sample_sec)
+        )
 
         tracker = ByteTrackTracker(
             frame_rate=max(1, int(1.0 / args.sample_sec))
@@ -176,7 +175,6 @@ def process_video(video_path, model, args, snapshot_dir):
 
         try:
             for frame in container.decode(video=0):
-
                 if frame_idx % frames_to_skip != 0:
                     frame_idx += 1
                     continue
@@ -195,14 +193,12 @@ def process_video(video_path, model, args, snapshot_dir):
                 detections = tracker.update(detections)
 
                 if detections.tracker_id is not None:
-
                     for xyxy, conf, cls_id, track_id in zip(
                         detections.xyxy,
                         detections.confidence,
                         detections.class_id,
                         detections.tracker_id
                     ):
-
                         track_id = int(track_id)
                         class_name = str(model.names[int(cls_id)])
                         conf_float = float(conf)
@@ -211,7 +207,6 @@ def process_video(video_path, model, args, snapshot_dir):
 
                         # Count each tracker ID once.
                         if track_id not in active_tracks:
-
                             active_tracks[track_id] = {
                                 "class_name": class_name,
                                 "start_time": timestamp_sec,
@@ -219,11 +214,8 @@ def process_video(video_path, model, args, snapshot_dir):
                                 "peak_conf": conf_float,
                                 "snapshot_file": "",
                             }
-
                             is_new_peak = True
-
                         else:
-
                             active_tracks[track_id]["last_seen"] = timestamp_sec
 
                             if conf_float > active_tracks[track_id]["peak_conf"]:
@@ -232,7 +224,6 @@ def process_video(video_path, model, args, snapshot_dir):
 
                         # Save/update snapshot when a better confidence is found.
                         if is_new_peak:
-
                             x1, y1, x2, y2 = map(int, xyxy)
 
                             # Add 10% padding.
@@ -247,56 +238,20 @@ def process_video(video_path, model, args, snapshot_dir):
                             crop = proc_img[cy1:cy2, cx1:cx2]
 
                             if crop.size > 0:
-
-                                snap_name = (
-                                    f"{os.path.splitext(video_basename)[0]}"
-                                    f"_track{track_id}_{class_name}.jpg"
-                                )
-
+                                snap_name = f"{Path(video_basename).stem}_track{track_id}_{class_name}.jpg"
                                 snap_path = os.path.join(snapshot_dir, snap_name)
-
                                 cv2.imwrite(snap_path, crop)
-
                                 active_tracks[track_id]["snapshot_file"] = snap_name
 
                 frame_idx += 1
 
         except Exception as e:
-            raise ValueError(f"Error during frame decoding: {e}")
+            raise RuntimeError(f"Error decoding frames in {video_basename}: {e}")
 
-    # Unique tracked objects, counted once each.
-    class_counts = Counter(
-        t["class_name"] for t in active_tracks.values()
-    )
-
-    detected_classes = set(class_counts.keys())
-    primary_class = pick_primary(detected_classes)
-    total_objects = sum(class_counts.values())
-
-    # Build individual event records.
-    for track_id, t in active_tracks.items():
-
-        duration = t["last_seen"] - t["start_time"]
-
-        events.append({
-            "video_file": video_basename,
-            "video_primary_class": primary_class,
-            "class_name": t["class_name"],
-            "start_time_sec": round(t["start_time"], 2),
-            "end_time_sec": round(t["last_seen"], 2),
-            "duration_sec": round(duration, 2),
-            "peak_confidence": round(t["peak_conf"], 2),
-            "track_id": track_id,
-            "snapshot_file": t["snapshot_file"],
-        })
-
-    # Build per-video summary.
-    summary = {
-        "video_file": video_basename,
-        "primary_class": primary_class,
-        "total_unique_objects": total_objects,
-        "class_counts": dict(class_counts),
-    }
+    for track_id, data in active_tracks.items():
+        data["track_id"] = track_id
+        data["video_file"] = video_basename
+        events.append(data)
 
     return events, summary
 
