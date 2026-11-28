@@ -150,7 +150,22 @@ def process_video(video_path, model, args, snapshot_dir):
             raise ValueError(f"FFmpeg failed to find a video stream: {e}")
 
         native_fps = float(stream.average_rate)
-        frames_to_skip = max(1, int(native_fps * args.sample_sec))
+        if stream.average_rate is None:
+            raise ValueError(
+                "Could not determine the video's average frame rate"
+            )
+
+        native_fps = float(stream.average_rate)
+
+        if native_fps <= 0:
+            raise ValueError(
+                f"Invalid video frame rate: {native_fps}"
+            )
+
+    frames_to_skip = max(
+        1,
+        int(native_fps * args.sample_sec)
+    )
 
         tracker = ByteTrackTracker(
             frame_rate=max(1, int(1.0 / args.sample_sec))
@@ -167,7 +182,11 @@ def process_video(video_path, model, args, snapshot_dir):
                     continue
 
                 img = frame.to_ndarray(format="bgr24")
-                timestamp_sec = float(frame.time)
+                timestamp_sec = (
+                    float(frame.time)
+                    if frame.time is not None
+                    else frame_idx / native_fps
+                )
 
                 detections, proc_img = predict_frame(
                     img, model, args.conf, args
