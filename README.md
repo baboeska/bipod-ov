@@ -4,7 +4,7 @@
 
 This program primarily processes a directory of images for various objects, and then outputs the sorted images into a different directory. It copies, not deletes, so does require slightly greater free space than the size of images to be processed.
 
-bipod-ov-video.py processes a directory of videos for various objects, and then outputs a .csv file with a record of detections with file name and time stamp of detection presence/absense to a folder of your choosing.
+bipod-ov-video.py processes a directory of videos for various objects, and then outputs a .csv file with a record of detections with file name and time stamp of detection presence/absense, and a cropped snapshot of highest probability detected object to a folder of your choosing.
 
 For bipod-ov-video, please see the dedicated readme file; readme-bipod-ov-video.txt.
 
