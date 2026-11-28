@@ -6,6 +6,8 @@ This program primarily processes a directory of images for various objects, and 
 
 bipod-ov-video.py processes a directory of videos for various objects, and then outputs a .csv file with a record of detections with file name and time stamp of detection presence/absense to a folder of your choosing.
 
+For bipod-ov-video, please see the dedicated readme file; readme-bipod-ov-video.txt.
+
 
 5.5-6.6 fps on Ryzen 4650u, 10-13 fps on Core i9 13900H, 30-40 fps on Intel Iris Xe.
 
