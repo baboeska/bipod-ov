@@ -8,20 +8,21 @@ Example:
         -m ./yolo26s_openvino_model/ --sample-sec 2.0
 """
 
-import os
-import sys
+import argparse
 import csv
 import json
-import argparse
+import os
+import sys
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
 import av
 import cv2
 import supervision as sv
-from trackers import ByteTrackTracker
-from datetime import datetime
-from pathlib import Path
 from tqdm import tqdm
+from trackers import ByteTrackTracker
 from ultralytics import YOLO
-from collections import Counter
 
 # --- CONFIGURATION ---
 MODEL_PATH = "./yolo26s_openvino_model"
@@ -42,13 +43,20 @@ PRIORITY = [
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".mjpg"}
 
 
-
 def pick_primary(detected):
     """Choose the highest-priority detected class."""
     for class_name in PRIORITY:
         if class_name in detected:
             return class_name
     return sorted(detected)[0] if detected else "empty_or_unknown"
+
+
+def is_within(path, parent):
+    try:
+        Path(path).resolve().relative_to(Path(parent).resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def parse_args():
@@ -61,19 +69,30 @@ def parse_args():
         "--sample-sec", type=float, default=DEFAULT_SAMPLE_SEC,
         help="Process 1 frame every X seconds"
     )
-    parser.add_argument("--device", default=DEFAULT_DEVICE,
-        help="Inference device: cpu, GPU")
-
-    parser.add_argument("--mode", choices=["resize", "tile", "auto"], default="auto",
-        help="resize: fast; tile: slow/high accuracy; auto: resize small, tile large")
-    parser.add_argument("--tile-threshold", type=int, default=1000,
-        help="Tile frames larger than this in auto mode")
-    parser.add_argument("--tile-size", type=int, default=640,
-        help="Tile dimensions")
-    parser.add_argument("--tile-overlap", type=int, default=100,
-        help="Tile overlap in pixels")
-    parser.add_argument("--max-edge", type=int, default=1920,
-        help="Downscale frames larger than this before processing")
+    parser.add_argument(
+        "--device", default=DEFAULT_DEVICE,
+        help="Inference device: cpu, GPU"
+    )
+    parser.add_argument(
+        "--mode", choices=["resize", "tile", "auto"], default="auto",
+        help="resize: fast; tile: slow/high accuracy; auto: resize small, tile large"
+    )
+    parser.add_argument(
+        "--tile-threshold", type=int, default=1000,
+        help="Tile frames larger than this in auto mode"
+    )
+    parser.add_argument(
+        "--tile-size", type=int, default=640,
+        help="Tile dimensions"
+    )
+    parser.add_argument(
+        "--tile-overlap", type=int, default=100,
+        help="Tile overlap in pixels"
+    )
+    parser.add_argument(
+        "--max-edge", type=int, default=1920,
+        help="Downscale frames larger than this before processing"
+    )
     return parser.parse_args()
 
 
@@ -88,27 +107,14 @@ def log_failure(log_path, video_path, reason):
         w.writerow([
             datetime.now().isoformat(timespec="seconds"),
             str(video_path),
-            reason
+            reason,
         ])
 
 
-def predict_frame(img, model, conf_thresh, args):
-    """Handles max-edge downscaling and tiling. Returns detections and image."""
-
-    long_edge = max(img.shape[:2])
-
-    if long_edge > args.max_edge:
-        scale = args.max_edge / long_edge
-        new_size = (
-            max(1, int(img.shape[1] * scale)),
-            max(1, int(img.shape[0] * scale))
-        )
-        img = cv2.resize(img, new_size, interpolation=cv2.INTER_AREA)
-        long_edge = args.max_edge
-
+def build_slicer(model, conf_thresh, device, tile_size, tile_overlap):
     def yolo_predict(arr):
         results = model.predict(
-            arr, conf=conf_thresh, device=args.device, verbose=False
+            arr, conf=conf_thresh, device=device, verbose=False
         )[0]
 
         if results.boxes is None or len(results.boxes) == 0:
@@ -117,31 +123,45 @@ def predict_frame(img, model, conf_thresh, args):
         return sv.Detections(
             xyxy=results.boxes.xyxy.cpu().numpy(),
             confidence=results.boxes.conf.cpu().numpy(),
-            class_id=results.boxes.cls.cpu().numpy().astype(int)
+            class_id=results.boxes.cls.cpu().numpy().astype(int),
         )
 
-    use_tiles = False
+    slicer = sv.InferenceSlicer(
+        callback=yolo_predict,
+        slice_wh=(tile_size, tile_size),
+        overlap_wh=(tile_overlap, tile_overlap),
+        overlap_filter=sv.OverlapFilter.NON_MAX_SUPPRESSION,
+    )
+    return yolo_predict, slicer
 
-    if args.mode == "tile":
-        use_tiles = True
-    elif args.mode == "auto" and long_edge >= args.tile_threshold:
-        use_tiles = True
+
+def predict_frame(img, args, yolo_predict, slicer):
+    """Handles max-edge downscaling and tiling. Returns detections and image."""
+    long_edge = max(img.shape[:2])
+
+    if long_edge > args.max_edge:
+        scale = args.max_edge / long_edge
+        new_size = (
+            max(1, int(img.shape[1] * scale)),
+            max(1, int(img.shape[0] * scale)),
+        )
+        img = cv2.resize(img, new_size, interpolation=cv2.INTER_AREA)
+        long_edge = max(img.shape[:2])
+
+    use_tiles = (
+        args.mode == "tile"
+        or (args.mode == "auto" and long_edge >= args.tile_threshold)
+    )
 
     if use_tiles:
-        slicer = sv.InferenceSlicer(
-            callback=yolo_predict,
-            slice_wh=(args.tile_size, args.tile_size),
-            overlap_wh=(args.tile_overlap, args.tile_overlap),
-            overlap_filter=sv.OverlapFilter.NON_MAX_SUPPRESSION,
-        )
         return slicer(img), img
 
     return yolo_predict(img), img
 
 
-def process_video(video_path, model, args, snapshot_dir):
-    events = []
+def process_video(video_path, args, snapshot_dir, yolo_predict, slicer, class_names):
     video_basename = os.path.basename(video_path)
+    active_tracks = {}
 
     with av.open(video_path) as container:
         try:
@@ -150,27 +170,16 @@ def process_video(video_path, model, args, snapshot_dir):
             raise ValueError(f"FFmpeg failed to find a video stream: {e}")
 
         if stream.average_rate is None:
-            raise ValueError(
-                "Could not determine the video's average frame rate"
-            )
+            raise ValueError("Could not determine the video's average frame rate")
 
         native_fps = float(stream.average_rate)
-
         if native_fps <= 0:
-            raise ValueError(
-                f"Invalid video frame rate: {native_fps}"
-            )
+            raise ValueError(f"Invalid video frame rate: {native_fps}")
 
-        frames_to_skip = max(
-            1,
-            int(native_fps * args.sample_sec)
-        )
+        frames_to_skip = max(1, round(native_fps * args.sample_sec))
+        sampled_fps = max(1, round(native_fps / frames_to_skip))
+        tracker = ByteTrackTracker(frame_rate=sampled_fps)
 
-        tracker = ByteTrackTracker(
-            frame_rate=max(1, int(1.0 / args.sample_sec))
-        )
-
-        active_tracks = {}
         frame_idx = 0
 
         try:
@@ -186,10 +195,7 @@ def process_video(video_path, model, args, snapshot_dir):
                     else frame_idx / native_fps
                 )
 
-                detections, proc_img = predict_frame(
-                    img, model, args.conf, args
-                )
-
+                detections, proc_img = predict_frame(img, args, yolo_predict, slicer)
                 detections = tracker.update(detections)
 
                 if detections.tracker_id is not None:
@@ -197,15 +203,15 @@ def process_video(video_path, model, args, snapshot_dir):
                         detections.xyxy,
                         detections.confidence,
                         detections.class_id,
-                        detections.tracker_id
+                        detections.tracker_id,
                     ):
                         track_id = int(track_id)
-                        class_name = str(model.names[int(cls_id)])
+                        cls_idx = int(cls_id)
+                        class_name = str(class_names.get(cls_idx, cls_idx))
                         conf_float = float(conf)
 
                         is_new_peak = False
 
-                        # Count each tracker ID once.
                         if track_id not in active_tracks:
                             active_tracks[track_id] = {
                                 "class_name": class_name,
@@ -217,16 +223,12 @@ def process_video(video_path, model, args, snapshot_dir):
                             is_new_peak = True
                         else:
                             active_tracks[track_id]["last_seen"] = timestamp_sec
-
                             if conf_float > active_tracks[track_id]["peak_conf"]:
                                 active_tracks[track_id]["peak_conf"] = conf_float
                                 is_new_peak = True
 
-                        # Save/update snapshot when a better confidence is found.
                         if is_new_peak:
                             x1, y1, x2, y2 = map(int, xyxy)
-
-                            # Add 10% padding.
                             pad_x = int((x2 - x1) * 0.1)
                             pad_y = int((y2 - y1) * 0.1)
 
@@ -236,9 +238,11 @@ def process_video(video_path, model, args, snapshot_dir):
                             cy2 = min(proc_img.shape[0], y2 + pad_y)
 
                             crop = proc_img[cy1:cy2, cx1:cx2]
-
                             if crop.size > 0:
-                                snap_name = f"{Path(video_basename).stem}_track{track_id}_{class_name}.jpg"
+                                snap_name = (
+                                    f"{Path(video_basename).stem}"
+                                    f"_track{track_id}_{class_name}.jpg"
+                                )
                                 snap_path = os.path.join(snapshot_dir, snap_name)
                                 cv2.imwrite(snap_path, crop)
                                 active_tracks[track_id]["snapshot_file"] = snap_name
@@ -248,10 +252,34 @@ def process_video(video_path, model, args, snapshot_dir):
         except Exception as e:
             raise RuntimeError(f"Error decoding frames in {video_basename}: {e}")
 
+    class_counts = Counter()
+    for data in active_tracks.values():
+        class_counts[data["class_name"]] += 1
+
+    video_primary_class = pick_primary(set(class_counts.keys()))
+
+    events = []
     for track_id, data in active_tracks.items():
-        data["track_id"] = track_id
-        data["video_file"] = video_basename
-        events.append(data)
+        start_sec = round(float(data["start_time"]), 3)
+        end_sec = round(float(data["last_seen"]), 3)
+        events.append({
+            "video_file": video_basename,
+            "video_primary_class": video_primary_class,
+            "class_name": data["class_name"],
+            "start_time_sec": start_sec,
+            "end_time_sec": end_sec,
+            "duration_sec": round(max(0.0, end_sec - start_sec), 3),
+            "peak_confidence": round(float(data["peak_conf"]), 4),
+            "track_id": track_id,
+            "snapshot_file": data["snapshot_file"],
+        })
+
+    summary = {
+        "video_file": video_basename,
+        "primary_class": video_primary_class,
+        "total_unique_objects": len(active_tracks),
+        "class_counts": dict(class_counts),
+    }
 
     return events, summary
 
@@ -261,60 +289,76 @@ def main():
     if args.sample_sec <= 0:
         print("Error: --sample-sec must be greater than zero.", file=sys.stderr)
         return 2
+    if args.tile_size <= 0 or args.max_edge <= 0 or args.tile_threshold <= 0:
+        print("Error: tile-size, max-edge, and tile-threshold must be positive.", file=sys.stderr)
+        return 2
+    if not 0 <= args.tile_overlap < args.tile_size:
+        print("Error: tile-overlap must be >= 0 and smaller than tile-size.", file=sys.stderr)
+        return 2
+
     cumulative_counts = Counter()
     source_dir = os.path.abspath(os.path.expanduser(args.input))
     output_root = os.path.abspath(os.path.expanduser(args.output))
     model_path = os.path.abspath(os.path.expanduser(args.model))
 
+    if is_within(output_root, source_dir):
+        print("Error: output directory cannot be inside the input directory.", file=sys.stderr)
+        return 2
+    if not os.path.isdir(source_dir):
+        print(f"Error: source directory does not exist: {source_dir}", file=sys.stderr)
+        return 1
+    if not os.path.exists(model_path):
+        print(f"Error: model path not found: {model_path}", file=sys.stderr)
+        return 1
+
     snapshot_dir = os.path.join(output_root, "snapshots")
     os.makedirs(snapshot_dir, exist_ok=True)
 
-    CSV_OUT = os.path.join(output_root, "events.csv")
-    CSV_SUM = os.path.join(output_root, "video_summary.csv")
-    CSV_ERR = os.path.join(output_root, "failures.csv")
+    csv_out = os.path.join(output_root, "events.csv")
+    csv_sum = os.path.join(output_root, "video_summary.csv")
+    csv_err = os.path.join(output_root, "failures.csv")
 
     print(f"--> Loading OpenVINO model: {model_path}")
     model = YOLO(model_path, task="detect")
+    class_names = {int(k): v for k, v in model.names.items()}
+
+    yolo_predict, slicer = build_slicer(
+        model=model,
+        conf_thresh=args.conf,
+        device=args.device,
+        tile_size=args.tile_size,
+        tile_overlap=args.tile_overlap,
+    )
 
     print(f"--> Scanning for videos in {source_dir}...")
-
     all_videos = []
-
-    for root, _, files in os.walk(source_dir):
+    for root, dirs, files in os.walk(source_dir):
+        dirs[:] = [d for d in dirs if not is_within(os.path.join(root, d), output_root)]
         for f in files:
             if Path(f).suffix.lower() in VIDEO_EXTENSIONS:
                 all_videos.append(os.path.join(root, f))
 
     all_videos.sort()
-
     print(
         f"--> Found {len(all_videos)} videos. "
         f"Mode: {args.mode}, Sample: {args.sample_sec}s"
     )
 
-    # Events CSV.
-    file_exists = os.path.exists(CSV_OUT)
-
-    csv_file = open(CSV_OUT, "a", newline="", encoding="utf-8")
-
+    file_exists = os.path.exists(csv_out)
+    csv_file = open(csv_out, "a", newline="", encoding="utf-8")
     writer = csv.DictWriter(csv_file, fieldnames=[
         "video_file", "video_primary_class", "class_name",
         "start_time_sec", "end_time_sec", "duration_sec",
-        "peak_confidence", "track_id", "snapshot_file"
+        "peak_confidence", "track_id", "snapshot_file",
     ])
-
     if not file_exists:
         writer.writeheader()
 
-    # Video summary CSV.
-    summary_exists = os.path.exists(CSV_SUM)
-
-    summary_file = open(CSV_SUM, "a", newline="", encoding="utf-8")
-
+    summary_exists = os.path.exists(csv_sum)
+    summary_file = open(csv_sum, "a", newline="", encoding="utf-8")
     summary_writer = csv.DictWriter(summary_file, fieldnames=[
-        "video_file", "primary_class", "total_unique_objects", "class_counts"
+        "video_file", "primary_class", "total_unique_objects", "class_counts",
     ])
-
     if not summary_exists:
         summary_writer.writeheader()
 
@@ -322,19 +366,15 @@ def main():
         pbar = tqdm(all_videos, desc="Processing Videos", unit="vid")
 
         for vid_path in pbar:
-
             try:
                 events, summary = process_video(
-                    vid_path, model, args, snapshot_dir
+                    vid_path, args, snapshot_dir, yolo_predict, slicer, class_names
                 )
-                
-                # Save event records.
+
                 for event in events:
                     writer.writerow(event)
-
                 csv_file.flush()
 
-                # Save video summary.
                 summary_writer.writerow({
                     "video_file": summary["video_file"],
                     "primary_class": summary["primary_class"],
@@ -346,35 +386,32 @@ def main():
                 cumulative_counts.update(summary["class_counts"])
                 summary_file.flush()
 
-                # Live progress display.
                 running_total = sum(cumulative_counts.values())
-
                 running_text = ", ".join(
                     f"{name}:{count}"
                     for name, count in cumulative_counts.most_common()
                 )
-
                 pbar.set_postfix_str(
                     f"video={summary['primary_class']} "
                     f"({summary['total_unique_objects']}) | "
                     f"total={running_total} | {running_text}"
                 )
 
-
             except Exception as e:
                 print(
                     f"\n[skip] {os.path.basename(vid_path)}: {e}",
-                    file=sys.stderr
+                    file=sys.stderr,
                 )
-                log_failure(CSV_ERR, vid_path, str(e))
+                log_failure(csv_err, vid_path, str(e))
 
     finally:
         csv_file.close()
         summary_file.close()
 
-    print(f"\nAll done! Events saved to: {CSV_OUT}")
-    print(f"Video summaries saved to: {CSV_SUM}")
+    print(f"\nAll done! Events saved to: {csv_out}")
+    print(f"Video summaries saved to: {csv_sum}")
     print(f"Snapshots saved to: {snapshot_dir}")
+    return 0
 
 
 if __name__ == "__main__":
