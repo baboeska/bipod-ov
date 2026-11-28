@@ -37,7 +37,7 @@ If you are installing manually, ensure you install `av` along with your other Op
 ```bash
 source ~/bipod-yolo26s-ov/bin/activate
 pip install --upgrade pip
-pip install ultralytics openvino opencv-python tqdm supervision av
+pip install ultralytics openvino opencv-python tqdm supervision av trackers
 
 (Note: If you need INT8 acceleration, additionally install pip install nncf)
 Usage
