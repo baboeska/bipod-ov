@@ -34,7 +34,7 @@ echo "Installing core Python packages (pip upgrade and installs)..."
 pip install --upgrade pip
 
 # Install required libraries
-pip install ultralytics openvino opencv-python tqdm supervision
+pip install ultralytics openvino opencv-python tqdm supervision av trackers
 
 echo "Package installation complete."
 echo "Current environment activated."
