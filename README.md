@@ -1,213 +1,373 @@
-# AI BIPOD for Yolo 26s Openvino.
+# BIPOD-OV
+### Lightweight OpenVINO-Powered Computer Vision Tools
 
-## Batch image processor with object detection.
+**BIPOD-OV** is a collection of practical AI vision utilities built around **YOLO26s**, **OpenVINO**, and **ByteTrack**.
 
-This program processes a directory of images for various objects, and then outputs the sorted images into a different directory. It copies, not deletes, so does require slightly greater free space than the size of images to be processed.
+The project focuses on processing large volumes of images, videos, and live camera streams on ordinary hardware. It is designed for hobbyists, home security, rural properties, wildlife monitoring, workshops, farms, and small businesses that need useful computer vision without requiring expensive enterprise solutions.
 
+The goal is simple:
 
-5.5-6.6 fps on Ryzen 4650u, 10-13 fps on Core i9 13900H, 30-40 fps on Intel Iris Xe.
+> **Help humans spend less time watching footage and more time reviewing events.**
 
-All tests done in WSL on Windows 11.
-It works on Windows 10/11 assuming Python is installed.
+---
 
-*(Note: Tiling mode will be roughly 1.5–4×+ slower, but detects much smaller objects).*
+# Included Applications
 
-Intended usage: Processing large volumes of security related images for objects, ie, turn on time lapse, and process later.
-Or, as a plugin for motioneye upon detection to parse detections into sub-categories to save human time, however, this is less likely.
+## 📷 Bipod Images
 
-No warrantee, may not work for you without a little time and learning, please, if you build off this code, share and share alike.
+Batch image processor with object detection and automatic sorting.
 
-Thanks and kind regards to deepseek ai, chatgpt, Gemma4, and google search ai :)
+Bipod Images scans image collections, detects objects, and copies images into organized folders based on detected content.
 
-## Fast potentially unsafe install
+Typical uses:
 
-Install Python 3.12+
+- Security camera image archives
+- Time-lapse photography
+- Wildlife camera collections
+- MotionEye image events
+- Large photo collections requiring categorisation
 
-python -m pip install --upgrade pip
+Features:
 
-python -m pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML
+- YOLO26s object detection
+- OpenVINO acceleration
+- Intelligent resize/tile processing
+- Automatic class-based sorting
+- Duplicate filename protection
+- Dry-run mode
+- Detailed summary reporting
+- Failure logging
 
-Run program "python bipod-ov-images.py" "python bipod-ov-video.py" "python bipod-ov-live.py"
+Performance:
 
-## 🪟 The Windows Native Setup (PowerShell)
+| Hardware | Approximate Speed |
+|-----------|-----------|
+| Ryzen 4650U | 5.5 - 6.6 FPS |
+| Core i9-13900H | 10 - 13 FPS |
+| Intel Iris Xe | 30 - 40 FPS |
 
-Run the file install-bipod-ov.bat
+All benchmarks performed under WSL on Windows 11.
 
-# OR, manual install
+*Note: Tile mode is approximately 1.5x to 4x slower but detects significantly smaller and more distant objects.*
 
-1. Install Python 3: If you haven't already, download and install Python from python.org. Make sure to check "Add Python to PATH" during installation.
-2. Open PowerShell: Navigate to the folder where you want to keep your BIPOD project.
-3. Create the Virtual Environment:
-   ```powershell
-   python -m venv bipod-yolo26s-ov
-   ```
-4. Activate the Virtual Environment:
-   (Note: This is the Windows equivalent of source)
-   ```powershell
-   .\bipod-yolo26s-ov\Scripts\activate
-   ```
-5. Install the Dependencies:
-   ```powershell
-   pip install --upgrade pip
-   pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
-   ```
-6. Export the Model:
-   You can run the Python snippet directly in PowerShell like this:
-   ```powershell
-   python -c "from ultralytics import YOLO; YOLO('yolo26s.pt').export(format='openvino', imgsz=640, nms=False)"
+---
 
-You should be fine to run with --device=GPU for Intel Core i 6th generation onwards, or the vast majority of AMD cpus made in the last 10 years.
-I believe the critical requirements is AVX2, if you can install Windows 11 without Rufus, it'll probably work.
+## 🎬 Bipod Video
 
-## How to for Linux/WSL
+Batch video processor with event extraction.
 
-### Quick jnstall
+Instead of sorting videos, Bipod Video samples frames from recordings, tracks detected objects, and creates searchable logs containing exactly what happened and when.
 
-    ./install-bipod-ov.sh
-    source ~/bipod-yolo26s-ov/bin/activate
-    python3 bipod-ov.py -i=~/Pictures -o=~/Pictures_Sorted
-    
-### Manual install
-    sudo apt update && sudo apt upgrade -y
+Typical uses:
 
-## Install python3
+- MotionEye archives
+- Frigate archives
+- Generic NVR exports
+- Wildlife recordings
+- Security camera footage
 
-    sudo apt install python3-full
+Features:
 
-## Create and activate virtual environment
+- OpenVINO accelerated inference
+- ByteTrack object tracking
+- Event database generation
+- Cropped object snapshots
+- Peak-confidence image selection
+- Corruption handling
+- CSV event timeline creation
+- Video summary reports
 
-    python3 -m venv bipod-yolo26s-ov
+Instead of watching 10 hours of footage, users can search a spreadsheet for:
 
-    source bipod-yolo26s-ov/bin/activate
+- Person
+- Car
+- Dog
+- Cat
+- Bicycle
+- Truck
 
+and immediately jump to the relevant timestamp.
 
-## Install core dependencies (note: INT8 quantization requires nncf)
+---
 
-    pip install --upgrade pip
-    pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
+## 📹 Bipod Live
 
-## If you need INT8 acceleration, additionally install:
-## pip install nncf
+Real-time AI camera recorder.
 
+Bipod Live monitors live camera streams and records footage only when meaningful activity occurs.
 
-## Download and export YOLO26s (disable end-to-end to ensure output format compatibility)
+Instead of creating endless recordings of empty driveways, paddocks, workshops, or hallways, Bipod Live records events.
 
-    python3 - <<'EOF'
-    from ultralytics import YOLO
-    model = YOLO("yolo26s.pt")
-    model.export(format="openvino", imgsz=640, nms=False)
-    EOF
- 
-## After export, you will get a directory like yolo26s_openvino_model/
+Features:
 
+- Multi-camera support
+- Event-triggered recording
+- OpenVINO inference
+- ByteTrack tracking
+- Configurable pre-event buffering
+- Stationary-object suppression
+- Automatic stream reconnection
+- Event logging
+- Per-camera recording archives
 
-## Dry run test (recommended to validate on a small sample first) - Note: 
+Typical uses:
 
-*** point --model at the directory, not the .xml, and export with nms=False to dodge the mask-shape error. ***
+- Home security
+- Farm monitoring
+- Rural properties
+- Wildlife observation
+- Workshops and sheds
+- Small businesses
 
-### You must activate the Python venv you created earlier prior to running;
+---
 
-Linux:
+# Quick Install
 
-    source ~/bipod-yolo26s-ov/bin/activate
+## Windows
 
-Windows:
+Install Python 3.12 or newer.
 
-    .\bipod-yolo26s-ov\Scripts\activate
+Run:
 
-## Test
+```powershell {preview="false"}
+install-bipod-ov.bat
+```
 
-Linux:
+Or manually:
 
-      python bipod-ov.py -i ~/Pictures -o ~/Pictures_Sorted -m ./yolo26s_openvino_model/ --dry-run
+```powershell {preview="false"}
+python -m venv bipod-yolo26s-ov
+.\bipod-yolo26s-ov\Scripts\activate
 
-Windows:
+pip install --upgrade pip
 
-      python bipod-ov.py -i "%USERPROFILE%\Pictures" -o "%USERPROFILE%\Pictures_Sorted" -m ".\yolo26s_openvino_model" --dry-run
+pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
+```
 
-## Formal run
+---
 
-Linux:
+## Linux / Ubuntu / WSL
 
-    python bipod-ov.py -i ~/Pictures -o ~/Pictures_Sorted -m ./yolo26s_openvino_model/ --conf 0.4
+Quick install:
 
-Windows:
+```bash {preview="false"}
+./install-bipod-ov.sh
+```
 
-      python bipod-ov.py -i "%USERPROFILE%\Pictures" -o "%USERPROFILE%\Pictures_Sorted" -m ".\yolo26s_openvino_model"
+Manual install:
 
-# Advanced Features (Modes & Logging)
+```bash {preview="false"}
+sudo apt update
+sudo apt install python3-full
 
-## By default, the script runs in --mode auto.
+python3 -m venv bipod-yolo26s-ov
+source bipod-yolo26s-ov/bin/activate
 
-Images smaller than 1000px will be quickly resized.
+pip install --upgrade pip
+pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
+```
 
-Images larger than 1000px will be tiled into 640x640 overlapping squares to catch distant, small objects.
+Optional INT8 optimisation:
 
-Images larger than 4K (3840px) will be downscaled first so your RAM doesn't explode.
+```bash {preview="false"}
+pip install nncf
+```
 
-You can override this behaviour with flags:
+---
 
+# Exporting YOLO26s to OpenVINO
 
-Flag	What it does
+```python {preview="false"}
+from ultralytics import YOLO
 
+model = YOLO("yolo26s.pt")
+model.export(
+    format="openvino",
+    imgsz=640,
+    nms=False
+)
+```
 
---mode resize	Never tiles. Fastest, but misses small/distant objects.
+This creates:
 
---mode tile	Always tiles. Slower, but maximum accuracy for high-res images.
+```text
+yolo26s_openvino_model/
+```
 
---mode auto	(Default) Resizes small images, tiles large ones.
+Point Bipod at the directory, not the XML file.
 
---tile-threshold 1000	Change the threshold (in pixels) where auto switches to tiling.
+---
 
---tile-size 640	Size of the tiles (should match your model's export resolution).
+# Usage
 
---tile-overlap 100	Overlap between tiles in pixels (prevents cutting objects in half).
+## Image Processing
 
---max-edge 3840	Downscale massive images to this maximum dimension before tiling.
+```bash {preview="false"}
+python bipod-ov-images.py \
+    -i ~/Pictures \
+    -o ~/Pictures_Sorted \
+    -m ./yolo26s_openvino_model
+```
 
+---
 
-## Logs and Output
+## Video Processing
 
-At the end of a run, the script generates two files inside your output directory:
+```bash {preview="false"}
+python bipod-ov-video.py \
+    -i ~/Videos \
+    -o ~/Video_Events \
+    -m ./yolo26s_openvino_model
+```
 
+---
 
-run_summary.txt: A text file detailing exactly how many images were scanned, how many contained detections, and the breakdown of classes.
+## Live Camera Monitoring
 
+```bash {preview="false"}
+python bipod-ov-live.py \
+    -c config.yaml
+```
 
-failures.csv: A spreadsheet containing the path and exact error reason for any images that were corrupt, too large, or failed during processing.
+---
 
+# OpenVINO GPU Acceleration
 
-If two files from different folders have the same name, the script will automatically append _1, _2 to the filename so you never overwrite data.
+BIPOD attempts to use available OpenVINO devices when configured.
 
+Results vary depending on hardware, drivers, WSL configuration, and OpenVINO versions.
 
+Intel integrated graphics often provide substantial improvements over CPU-only inference.
 
-## Intel graphics (Intel HD, XE, Arc) acceleration:
+Typical supported hardware includes:
 
-On Windows with updated drivers it should just work.
+- Intel HD Graphics
+- Intel Iris Xe
+- Intel Arc
+- Modern AVX2-capable Intel CPUs
+- Modern AVX2-capable AMD CPUs
 
-If using on WSL, please ensure your Windows install is fully up to date with the latest Intel graphics driver for your hardware installed.
+If your machine comfortably supports Windows 11 without compatibility bypasses, there is a good chance it will run BIPOD successfully.
 
-It should autodetect your GPU and use it if available. It might not. 6-8x speed increase vs CPU. Don't be surprised if it doesn't.
+---
 
-On Ubuntu;
+# Advanced Image Modes
 
-    sudo apt update
+Three processing modes are available:
 
-    sudo apt install -y software-properties-common
+| Mode | Description |
+|--------|--------|
+| resize | Fastest. Never tiles images. |
+| tile | Slowest. Maximum small-object detection. |
+| auto | Automatically chooses resize or tile mode. |
 
-    sudo add-apt-repository -y ppa:kobuk-team/intel-graphics
+Useful parameters:
 
-    sudo apt update
+```text
+--tile-threshold 1000
+--tile-size 640
+--tile-overlap 100
+--max-edge 3840
+```
 
-    sudo apt install -y ocl-icd-libopencl1 clinfo intel-opencl-icd libze-intel-gpu1 libze1
+---
 
-    sudo usermod -aG video $USER
+# Output Files
 
-    sudo usermod -aG render $USER
+## Bipod Images
 
+Creates:
 
+```text
+run_summary.txt
+failures.csv
+```
 
+---
 
-# Problems?
+## Bipod Video
 
-Raise an issue here, or, consult with your favourite AI, Google Search AI, Deepseek, and ChatGPT all contributed to this.
+Creates:
+
+```text
+events.csv
+video_summary.csv
+snapshots/
+failures.csv
+```
+
+---
+
+## Bipod Live
+
+Creates:
+
+```text
+recordings/
+events.csv
+camera recordings
+```
+
+---
+
+# Requirements
+
+Recommended:
+
+- Python 3.12+
+- AVX2 CPU
+- 8GB+ RAM
+- SSD storage
+
+Supported:
+
+- Windows 10
+- Windows 11
+- Ubuntu
+- Debian-based Linux distributions
+- Windows Subsystem for Linux (WSL)
+
+---
+
+# Disclaimer
+
+This project is supplied without warranty.
+
+Computer vision is complicated. Video decoding is complicated. Cameras are complicated.
+
+Some hardware, drivers, codecs, or camera streams may not behave exactly as expected.
+
+If something breaks:
+
+- Raise a GitHub issue.
+- Consult your favourite AI.
+- Experiment.
+- Learn something new.
+
+That's how this project was built.
+
+---
+
+# Acknowledgements
+
+Many thanks to:
+
+- Ultralytics
+- OpenVINO
+- ByteTrack
+- DeepSeek
+- Copilot
+- ChatGPT
+- Gemini
+- Gemma
+- Google Search AI
+
+for helping make modern computer vision more accessible.
+
+---
+
+# Share and Share Alike
+
+If you build something useful with BIPOD-OV, improve it, optimise it, or adapt it for your own use case, please consider sharing your work and helping the next person save a little time.
+
+Good luck and happy detecting.
