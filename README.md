@@ -1,14 +1,8 @@
 # AI BIPOD for Yolo 26s Openvino.
 
-## Batch image/video processor with object detection.
+## Batch image processor with object detection.
 
-This program primarily processes a directory of images for various objects, and then outputs the sorted images into a different directory. It copies, not deletes, so does require slightly greater free space than the size of images to be processed.
-
-bipod-ov-video.py processes a directory of videos for various objects, and then outputs a .csv file with a record of detections with file name and time stamp of detection presence/absense, and a cropped snapshot of highest probability detected object to a folder of your choosing.
-
-bipod-live.py processes video streams in real time, recording detected events, with time-outs for stationary objects. No readme yet for bipod-live.
-
-For bipod-ov-video, please see the dedicated readme file; readme-bipod-ov-video.txt.
+This program processes a directory of images for various objects, and then outputs the sorted images into a different directory. It copies, not deletes, so does require slightly greater free space than the size of images to be processed.
 
 
 5.5-6.6 fps on Ryzen 4650u, 10-13 fps on Core i9 13900H, 30-40 fps on Intel Iris Xe.
@@ -23,11 +17,11 @@ Or, as a plugin for motioneye upon detection to parse detections into sub-catego
 
 No warrantee, may not work for you without a little time and learning, please, if you build off this code, share and share alike.
 
-Thanks and kind regards to deepseek ai, chatgpt, Gemma4, Gemini, Copilot and google search ai :)
+Thanks and kind regards to deepseek ai, chatgpt, Gemma4, and google search ai :)
 
 ## 🪟 The Windows Native Setup (PowerShell)
 
-Run the file bipod-ov-installer.bat
+Run the file install-bipod-ov.bat
 
 # OR, manual install
 
@@ -45,7 +39,7 @@ Run the file bipod-ov-installer.bat
 5. Install the Dependencies:
    ```powershell
    pip install --upgrade pip
-   pip install ultralytics openvino opencv-python tqdm supervision av trackers
+   pip install ultralytics openvino opencv-python tqdm supervision av
    ```
 6. Export the Model:
    You can run the Python snippet directly in PowerShell like this:
@@ -68,7 +62,7 @@ I believe the critical requirements is AVX2, if you can install Windows 11 witho
 
 ## Install python3
 
-    sudo apt install python3-full python3-venv -y
+    sudo apt install python3-full
 
 ## Create and activate virtual environment
 
