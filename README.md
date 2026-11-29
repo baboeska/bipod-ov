@@ -25,7 +25,7 @@ Install Python 3.12+
 
 pip install --upgrade pip
 
-pip install ultralytics openvino opencv-python tqdm supervision av
+pip install ultralytics openvino opencv-python tqdm supervision av trackers
 
 Run program "python bipod-ov-images.py" "python bipod-ov-video.py" "python bipod-ov-live.py"
 
@@ -49,7 +49,7 @@ Run the file install-bipod-ov.bat
 5. Install the Dependencies:
    ```powershell
    pip install --upgrade pip
-   pip install ultralytics openvino opencv-python tqdm supervision av
+   pip install ultralytics openvino opencv-python tqdm supervision av trackers
    ```
 6. Export the Model:
    You can run the Python snippet directly in PowerShell like this:
