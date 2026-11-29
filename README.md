@@ -1,3 +1,5 @@
+<img width="832" height="448" alt="bipodlogo" src="https://github.com/user-attachments/assets/420288c8-3568-4dff-8eb8-dd511e9bd650" />
+
 # BIPOD-OV
 
 ## Lightweight OpenVINO-Powered Computer Vision Tools
@@ -53,6 +55,8 @@ Bipod Images scans image collections, detects objects, and copies images into or
 
 > Tile mode is approximately 1.5x to 4x slower than resize mode but significantly improves detection of small and distant objects.
 
+<img width="1536" height="1024" alt="resizevstile" src="https://github.com/user-attachments/assets/57c86b72-a8eb-4f52-a8e0-2f7b7955f151" />
+
 ---
 
 ## 🎬 Bipod Video
@@ -71,6 +75,8 @@ Rather than sorting recordings into folders, Bipod Video samples frames, tracks 
 
 ### Features
 
+<img width="700" height="280" alt="snapshots" src="https://github.com/user-attachments/assets/68626f62-b517-480e-b41c-2cd378a60c42" />
+
 - OpenVINO-accelerated inference
 - ByteTrack object tracking
 - Event database generation
@@ -79,6 +85,9 @@ Rather than sorting recordings into folders, Bipod Video samples frames, tracks 
 - Corruption handling
 - CSV event timeline creation
 - Video summary reports
+
+  <img width="1343" height="153" alt="csv_values" src="https://github.com/user-attachments/assets/73b095b7-d3d2-4cd8-8e31-384b77318ec3" />
+
 
 Instead of manually watching ten hours of footage, users can search for:
 
