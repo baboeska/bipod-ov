@@ -122,11 +122,14 @@ Instead of endlessly recording empty driveways, paddocks, workshops, or hallways
 ### Key Features
 
 - Multi-camera monitoring
+- <img width="1876" height="280" alt="livecamstatus" src="https://github.com/user-attachments/assets/81ae8fef-10ee-4b6f-b72d-04758d9ec9a4" />
 - OpenVINO-accelerated inference
 - ByteTrack object tracking
 - Pre-event buffering
 - Event-based recording
+- <img width="1380" height="550" alt="eventvideos" src="https://github.com/user-attachments/assets/808bd7b9-6b9f-43ca-8d42-7fe702e7beb0" />
 - SQLite event indexing
+- <img width="1465" height="736" alt="events" src="https://github.com/user-attachments/assets/3634f13e-e768-46bd-9698-3ffe895d7735" />
 - Automatic crash recovery
 - Disk quota and retention management
 - Health monitoring and watchdog support
