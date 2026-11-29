@@ -6,6 +6,8 @@ This program primarily processes a directory of images for various objects, and 
 
 bipod-ov-video.py processes a directory of videos for various objects, and then outputs a .csv file with a record of detections with file name and time stamp of detection presence/absense, and a cropped snapshot of highest probability detected object to a folder of your choosing.
 
+bipod-live.py processes video streams in real time, recording detected events, with time-outs for stationary objects. No readme yet for bipod-live.
+
 For bipod-ov-video, please see the dedicated readme file; readme-bipod-ov-video.txt.
 
 
