@@ -23,9 +23,9 @@ Thanks and kind regards to deepseek ai, chatgpt, Gemma4, and google search ai :)
 
 Install Python 3.12+
 
-pip install --upgrade pip
+python -m pip install --upgrade pip
 
-pip install ultralytics openvino opencv-python tqdm supervision av trackers
+python -m pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML
 
 Run program "python bipod-ov-images.py" "python bipod-ov-video.py" "python bipod-ov-live.py"
 
