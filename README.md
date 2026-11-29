@@ -1,4 +1,5 @@
-<img width="832" height="448" alt="bipodlogo" src="[https://github.com/user-attachments/assets/420288c8-3568-4dff-8eb8-dd511e9bd650](https://github.com/user-attachments/assets/420288c8-3568-4dff-8eb8-dd511e9bd650)" />
+<img width="832" height="448" alt="bipodlogo" src="https://github.com/user-attachments/assets/eeed8851-f2db-4d00-a4bc-cf42db2e6fc7" />
+<img width="832" height="448" alt="bipodlogo" src="https://github.com/user-attachments/assets/420288c8-3568-4dff-8eb8-dd511e9bd650" />
 
 # BIPOD-OV
 
