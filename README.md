@@ -56,7 +56,7 @@ Bipod Images scans image collections, detects objects, and copies images into or
 
 > Tile mode is approximately 1.5x to 4x slower than resize mode but significantly improves detection of small and distant objects.
 
-<img width="1536" height="1024" alt="resizevstile" src=[https://github.com/user-attachments/assets/57c86b72-a8eb-4f52-a8e0-2f7b7955f151" />
+<img width="1536" height="1024" alt="resizevstile" src="https://github.com/user-attachments/assets/57c86b72-a8eb-4f52-a8e0-2f7b7955f151" />
 
 ---
 
