@@ -342,6 +342,10 @@ If something breaks:
 
 That's how this project was built.
 
+If you'd like it to do something cool:
+
+1. Open a GitHub issue with your intentions displayed.
+
 ---
 
 # Acknowledgements
@@ -366,4 +370,4 @@ for helping make modern computer vision more accessible.
 
 If you build something useful with BIPOD-OV, improve it, optimise it, or adapt it for your own use case, please consider sharing your work and helping the next person save a little time.
 
-Good luck, and happy detecting.
+Good luck, and happy detecting. Do good things.
