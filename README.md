@@ -19,6 +19,15 @@ No warrantee, may not work for you without a little time and learning, please, i
 
 Thanks and kind regards to deepseek ai, chatgpt, Gemma4, and google search ai :)
 
+## Fast potentially unsafe install
+
+Install Python 3.12+
+
+pip install --upgrade pip
+pip install ultralytics openvino opencv-python tqdm supervision av
+
+Run program "python bipod-ov-images.py" "python bipod-ov-video.py" "python bipod-ov-live.py"
+
 ## 🪟 The Windows Native Setup (PowerShell)
 
 Run the file install-bipod-ov.bat
