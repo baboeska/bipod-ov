@@ -49,7 +49,7 @@ Run the file install-bipod-ov.bat
 5. Install the Dependencies:
    ```powershell
    pip install --upgrade pip
-   pip install ultralytics openvino opencv-python tqdm supervision av trackers
+   pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
    ```
 6. Export the Model:
    You can run the Python snippet directly in PowerShell like this:
@@ -84,7 +84,7 @@ I believe the critical requirements is AVX2, if you can install Windows 11 witho
 ## Install core dependencies (note: INT8 quantization requires nncf)
 
     pip install --upgrade pip
-    pip install ultralytics openvino opencv-python tqdm supervision
+    pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
 
 ## If you need INT8 acceleration, additionally install:
 ## pip install nncf
