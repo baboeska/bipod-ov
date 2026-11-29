@@ -80,12 +80,12 @@ Rather than sorting recordings into folders, Bipod Video samples frames, tracks 
 - ByteTrack object tracking
 - Event database generation
 - Cropped object snapshots
-- <img width="700" height="280" alt="snapshots" src="https://github.com/user-attachments/assets/68626f62-b517-480e-b41c-2cd378a60c42" />
+ <img width="700" height="280" alt="snapshots" src="https://github.com/user-attachments/assets/68626f62-b517-480e-b41c-2cd378a60c42" />
 - Peak-confidence image selection
 - Corruption handling
 - CSV event timeline creation
 - Video summary reports
-- <img width="1343" height="153" alt="csv_values" src="https://github.com/user-attachments/assets/73b095b7-d3d2-4cd8-8e31-384b77318ec3" />
+ <img width="1343" height="153" alt="csv_values" src="https://github.com/user-attachments/assets/73b095b7-d3d2-4cd8-8e31-384b77318ec3" />
 
 
 Instead of manually watching ten hours of footage, users can search for:
