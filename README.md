@@ -1,4 +1,3 @@
-<img width="832" height="448" alt="bipodlogo" src="https://github.com/user-attachments/assets/eeed8851-f2db-4d00-a4bc-cf42db2e6fc7" />
 <img width="832" height="448" alt="bipodlogo" src="https://github.com/user-attachments/assets/420288c8-3568-4dff-8eb8-dd511e9bd650" />
 
 # BIPOD-OV
@@ -39,7 +38,7 @@ Bipod Images scans image collections, detects objects, and copies images into or
 - OpenVINO-accelerated inference
 - Intelligent resize and tile processing
 - Automatic class-based sorting
-  <img width="1353" height="441" alt="picturedsorted" src="[https://github.com/user-attachments/assets/53f618b4-58c8-440b-a6c5-9711d8a22b4e](https://github.com/user-attachments/assets/53f618b4-58c8-440b-a6c5-9711d8a22b4e)" />
+  <img width="1353" height="441" alt="picturedsorted" src="https://github.com/user-attachments/assets/53f618b4-58c8-440b-a6c5-9711d8a22b4e" />
 - Duplicate filename protection
 - Dry-run mode
 - Detailed summary reporting
@@ -57,7 +56,7 @@ Bipod Images scans image collections, detects objects, and copies images into or
 
 > Tile mode is approximately 1.5x to 4x slower than resize mode but significantly improves detection of small and distant objects.
 
-<img width="1536" height="1024" alt="resizevstile" src="[https://github.com/user-attachments/assets/57c86b72-a8eb-4f52-a8e0-2f7b7955f151](https://github.com/user-attachments/assets/57c86b72-a8eb-4f52-a8e0-2f7b7955f151)" />
+<img width="1536" height="1024" alt="resizevstile" src=[https://github.com/user-attachments/assets/57c86b72-a8eb-4f52-a8e0-2f7b7955f151" />
 
 ---
 
@@ -81,12 +80,12 @@ Rather than sorting recordings into folders, Bipod Video samples frames, tracks 
 - ByteTrack object tracking
 - Event database generation
 - Cropped object snapshots
- <img width="700" height="280" alt="snapshots" src="[https://github.com/user-attachments/assets/68626f62-b517-480e-b41c-2cd378a60c42](https://github.com/user-attachments/assets/68626f62-b517-480e-b41c-2cd378a60c42)" />
+ <img width="700" height="280" alt="snapshots" src="https://github.com/user-attachments/assets/68626f62-b517-480e-b41c-2cd378a60c42" />
 - Peak-confidence image selection
 - Corruption handling
 - CSV event timeline creation
 - Video summary reports
- <img width="1343" height="153" alt="csv_values" src="[https://github.com/user-attachments/assets/73b095b7-d3d2-4cd8-8e31-384b77318ec3](https://github.com/user-attachments/assets/73b095b7-d3d2-4cd8-8e31-384b77318ec3)" />
+ <img width="1343" height="153" alt="csv_values" src="https://github.com/user-attachments/assets/73b095b7-d3d2-4cd8-8e31-384b77318ec3" />
 
 
 Instead of manually watching ten hours of footage, users can search for:
@@ -122,14 +121,14 @@ Instead of endlessly recording empty driveways, paddocks, workshops, or hallways
 ### Key Features
 
 - Multi-camera monitoring
-- <img width="1876" height="280" alt="livecamstatus" src="[https://github.com/user-attachments/assets/81ae8fef-10ee-4b6f-b72d-04758d9ec9a4](https://github.com/user-attachments/assets/81ae8fef-10ee-4b6f-b72d-04758d9ec9a4)" />
+- <img width="1876" height="280" alt="livecamstatus" src="https://github.com/user-attachments/assets/81ae8fef-10ee-4b6f-b72d-04758d9ec9a4" />
 - OpenVINO-accelerated inference
 - ByteTrack object tracking
 - Pre-event buffering
 - Event-based recording
-- <img width="1380" height="550" alt="eventvideos" src="[https://github.com/user-attachments/assets/808bd7b9-6b9f-43ca-8d42-7fe702e7beb0](https://github.com/user-attachments/assets/808bd7b9-6b9f-43ca-8d42-7fe702e7beb0)" />
+- <img width="1380" height="550" alt="eventvideos" src="https://github.com/user-attachments/assets/808bd7b9-6b9f-43ca-8d42-7fe702e7beb0" />
 - SQLite event indexing
-- <img width="1451" height="370" alt="events" src="[https://github.com/user-attachments/assets/4885038a-ce47-47ec-9583-e854f48b87af](https://github.com/user-attachments/assets/4885038a-ce47-47ec-9583-e854f48b87af)" />
+- <img width="1451" height="370" alt="events" src="https://github.com/user-attachments/assets/4885038a-ce47-47ec-9583-e854f48b87af" />
 - Completed object track CSV logging (`tracks.csv`) flushed on track expiry, camera/inference resets, or clean shutdown
 - Partial `.mp4` recovery and `.protect` file preservation
 - Automatic crash recovery
@@ -274,7 +273,7 @@ python bipod-ov-video.py \
 ## Live Camera Monitoring
 
 ```bash {preview="false"}
-python bipod-live-420g.py \
+python bipod-live.py \
     -c bipod-live-config.yaml
 ```
 
