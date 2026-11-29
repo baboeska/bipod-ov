@@ -184,7 +184,7 @@ python -m venv bipod-yolo26s-ov
 
 pip install --upgrade pip
 
-pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
+pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av opencv-python tqdm
 ```
 
 ## Linux / Ubuntu / WSL
