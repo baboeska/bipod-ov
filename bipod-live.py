@@ -632,10 +632,17 @@ def inference_process(
                     allowed_ids = {int(i) for i, n in names.items() if n in allowed}
                 det = det[np.isin(det.class_id, list(allowed_ids))]
 
-            tracked = trackers[name].update(det, timestamp=timestamp)
+            tracked = trackers[name].update(det)
             found = sorted({model.names.get(int(c), str(c)) for c in tracked.class_id}) if len(tracked) else []
             tracks_out: list[tuple[int, str]] = []
             if len(tracked):
+                LOG.info(
+                    "cam=%s seq=%s tracker_id=%s conf=%s",
+                    name,
+                    sequence,
+                    getattr(tracked, "tracker_id", None),
+                    getattr(tracked, "confidence", None),
+                )
                 tracker_ids = getattr(tracked, "tracker_id", None)
                 names = model.names
                 for idx in range(len(tracked)):
