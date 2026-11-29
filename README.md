@@ -1,13 +1,16 @@
 # BIPOD-OV
-### Lightweight OpenVINO-Powered Computer Vision Tools
 
-**BIPOD-OV** is a collection of practical AI vision utilities built around **YOLO26s**, **OpenVINO**, and **ByteTrack**.
+## Lightweight OpenVINO-Powered Computer Vision Tools
 
-The project focuses on processing large volumes of images, videos, and live camera streams on ordinary hardware. It is designed for hobbyists, home security, rural properties, wildlife monitoring, workshops, farms, and small businesses that need useful computer vision without requiring expensive enterprise solutions.
+**BIPOD-OV** is a collection of practical computer vision utilities built around **YOLO26s**, **OpenVINO**, and **ByteTrack**.
+
+The project focuses on processing large collections of images, videos, and live camera streams on ordinary hardware. It is designed for hobbyists, home security, rural properties, farms, workshops, wildlife monitoring, and small businesses that need useful AI-assisted vision without requiring expensive enterprise solutions.
 
 The goal is simple:
 
 > **Help humans spend less time watching footage and more time reviewing events.**
+
+Whether you're sorting thousands of wildlife photos, searching security footage for a vehicle, or monitoring multiple cameras in real time, BIPOD aims to turn hours of video into searchable information.
 
 ---
 
@@ -15,50 +18,50 @@ The goal is simple:
 
 ## 📷 Bipod Images
 
-Batch image processor with object detection and automatic sorting.
+**Batch image processing with automatic object-based sorting.**
 
-Bipod Images scans image collections, detects objects, and copies images into organized folders based on detected content.
+Bipod Images scans image collections, detects objects, and copies images into organised folders based on detected content.
 
-Typical uses:
+### Typical Uses
 
 - Security camera image archives
 - Time-lapse photography
 - Wildlife camera collections
 - MotionEye image events
-- Large photo collections requiring categorisation
+- Large photo libraries requiring categorisation
 
-Features:
+### Features
 
 - YOLO26s object detection
-- OpenVINO acceleration
-- Intelligent resize/tile processing
+- OpenVINO-accelerated inference
+- Intelligent resize and tile processing
 - Automatic class-based sorting
 - Duplicate filename protection
 - Dry-run mode
 - Detailed summary reporting
 - Failure logging
 
-Performance:
+### Performance
 
 | Hardware | Approximate Speed |
 |-----------|-----------|
-| Ryzen 4650U | 5.5 - 6.6 FPS |
+| Ryzen 5 4650U | 5.5 - 6.6 FPS |
 | Core i9-13900H | 10 - 13 FPS |
 | Intel Iris Xe | 30 - 40 FPS |
 
-All benchmarks performed under WSL on Windows 11.
+*Benchmarks performed under WSL on Windows 11.*
 
-*Note: Tile mode is approximately 1.5x to 4x slower but detects significantly smaller and more distant objects.*
+> Tile mode is approximately 1.5x to 4x slower than resize mode but significantly improves detection of small and distant objects.
 
 ---
 
 ## 🎬 Bipod Video
 
-Batch video processor with event extraction.
+**Batch video processing with AI-powered event extraction.**
 
-Instead of sorting videos, Bipod Video samples frames from recordings, tracks detected objects, and creates searchable logs containing exactly what happened and when.
+Rather than sorting recordings into folders, Bipod Video samples frames, tracks detected objects, and generates searchable timelines describing what occurred and when.
 
-Typical uses:
+### Typical Uses
 
 - MotionEye archives
 - Frigate archives
@@ -66,9 +69,9 @@ Typical uses:
 - Wildlife recordings
 - Security camera footage
 
-Features:
+### Features
 
-- OpenVINO accelerated inference
+- OpenVINO-accelerated inference
 - ByteTrack object tracking
 - Event database generation
 - Cropped object snapshots
@@ -77,7 +80,7 @@ Features:
 - CSV event timeline creation
 - Video summary reports
 
-Instead of watching 10 hours of footage, users can search a spreadsheet for:
+Instead of manually watching ten hours of footage, users can search for:
 
 - Person
 - Car
@@ -92,25 +95,13 @@ and immediately jump to the relevant timestamp.
 
 ## 📹 Bipod Live
 
-Real-time AI camera recorder.
+**Multi-camera real-time AI event recording and monitoring.**
 
 Bipod Live monitors live camera streams and records footage only when meaningful activity occurs.
 
-Instead of creating endless recordings of empty driveways, paddocks, workshops, or hallways, Bipod Live records events.
+Instead of endlessly recording empty driveways, paddocks, workshops, or hallways, Bipod Live captures events with bounded pre-event buffers, crash-safe recording, automatic recovery, and SQLite indexing for later review.
 
-Features:
-
-- Multi-camera support
-- Event-triggered recording
-- OpenVINO inference
-- ByteTrack tracking
-- Configurable pre-event buffering
-- Stationary-object suppression
-- Automatic stream reconnection
-- Event logging
-- Per-camera recording archives
-
-Typical uses:
+### Typical Uses
 
 - Home security
 - Farm monitoring
@@ -119,21 +110,62 @@ Typical uses:
 - Workshops and sheds
 - Small businesses
 
+### Key Features
+
+- Multi-camera monitoring
+- OpenVINO-accelerated inference
+- ByteTrack object tracking
+- Pre-event buffering
+- Event-based recording
+- SQLite event indexing
+- Automatic crash recovery
+- Disk quota and retention management
+- Health monitoring and watchdog support
+
+### Architecture
+
+**Camera Workers (`bipod-camera-<name>`)**
+
+- Isolated child processes
+- RTSP and OpenCV stream support
+- HTTP MJPEG support
+- Automatic stream reconnection
+- Frozen-frame detection
+- Frame publishing
+
+**Inference Worker (`bipod-inference`)**
+
+- Single shared detection model
+- Multi-camera processing
+- Automatic image tiling
+- Non-Maximum Suppression (NMS)
+- Class filtering
+- Independent ByteTrack trackers per camera
+
+**Supervisor & Recorder (Main Process)**
+
+- Event recording management
+- Pre-event ring buffers
+- SQLite WAL event indexing
+- Retention and quota management
+- Health reporting
+- systemd watchdog integration
+
 ---
 
-# Quick Install
+# Quick Installation
 
 ## Windows
 
-Install Python 3.12 or newer.
+Install **Python 3.12 or newer**.
 
 Run:
 
-```powershell {preview="false"}
+```bat {preview="false"}
 install-bipod-ov.bat
 ```
 
-Or manually:
+Or install manually:
 
 ```powershell {preview="false"}
 python -m venv bipod-yolo26s-ov
@@ -144,8 +176,6 @@ pip install --upgrade pip
 pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
 ```
 
----
-
 ## Linux / Ubuntu / WSL
 
 Quick install:
@@ -154,18 +184,25 @@ Quick install:
 ./install-bipod-ov.sh
 ```
 
-Manual install:
+Install operating system dependencies:
 
 ```bash {preview="false"}
 sudo apt update
-sudo apt install python3-full
+sudo apt install -y python3-venv python3-pip ffmpeg libgl1 chrony
+```
 
-python3 -m venv bipod-yolo26s-ov
-source bipod-yolo26s-ov/bin/activate
+Create a virtual environment and install Python packages:
+
+```bash {preview="false"}
+python3 -m venv .venv
+source .venv/bin/activate
 
 pip install --upgrade pip
-pip install ultralytics "ultralytics[export-openvino]" openvino supervision trackers PyYAML av
+
+pip install numpy opencv-python-headless PyYAML ultralytics openvino supervision trackers psutil av
 ```
+
+> On headless Linux systems, use `opencv-python-headless` rather than `opencv-python` and avoid installing both into the same virtual environment.
 
 Optional INT8 optimisation:
 
@@ -181,6 +218,7 @@ pip install nncf
 from ultralytics import YOLO
 
 model = YOLO("yolo26s.pt")
+
 model.export(
     format="openvino",
     imgsz=640,
@@ -190,11 +228,11 @@ model.export(
 
 This creates:
 
-```text
+```text {preview="false"}
 yolo26s_openvino_model/
 ```
 
-Point Bipod at the directory, not the XML file.
+Point BIPOD at the **directory**, not the XML file.
 
 ---
 
@@ -209,8 +247,6 @@ python bipod-ov-images.py \
     -m ./yolo26s_openvino_model
 ```
 
----
-
 ## Video Processing
 
 ```bash {preview="false"}
@@ -220,24 +256,20 @@ python bipod-ov-video.py \
     -m ./yolo26s_openvino_model
 ```
 
----
-
 ## Live Camera Monitoring
 
 ```bash {preview="false"}
-python bipod-ov-live.py \
-    -c config.yaml
+python bipod-live.py \
+    -c bipod-live-config.yaml
 ```
 
 ---
 
 # OpenVINO GPU Acceleration
 
-BIPOD attempts to use available OpenVINO devices when configured.
+BIPOD can utilise OpenVINO CPU and GPU backends where supported.
 
-Results vary depending on hardware, drivers, WSL configuration, and OpenVINO versions.
-
-Intel integrated graphics often provide substantial improvements over CPU-only inference.
+Performance depends on hardware, drivers, operating system configuration, OpenVINO version, and available acceleration devices.
 
 Typical supported hardware includes:
 
@@ -247,79 +279,22 @@ Typical supported hardware includes:
 - Modern AVX2-capable Intel CPUs
 - Modern AVX2-capable AMD CPUs
 
-If your machine comfortably supports Windows 11 without compatibility bypasses, there is a good chance it will run BIPOD successfully.
+Intel integrated GPUs often provide substantial performance improvements compared to CPU-only inference.
 
----
-
-# Advanced Image Modes
-
-Three processing modes are available:
-
-| Mode | Description |
-|--------|--------|
-| resize | Fastest. Never tiles images. |
-| tile | Slowest. Maximum small-object detection. |
-| auto | Automatically chooses resize or tile mode. |
-
-Useful parameters:
-
-```text
---tile-threshold 1000
---tile-size 640
---tile-overlap 100
---max-edge 3840
-```
-
----
-
-# Output Files
-
-## Bipod Images
-
-Creates:
-
-```text
-run_summary.txt
-failures.csv
-```
-
----
-
-## Bipod Video
-
-Creates:
-
-```text
-events.csv
-video_summary.csv
-snapshots/
-failures.csv
-```
-
----
-
-## Bipod Live
-
-Creates:
-
-```text
-recordings/
-events.csv
-camera recordings
-```
+> If your computer comfortably runs Windows 11 without compatibility bypasses, there is a good chance it can run BIPOD.
 
 ---
 
 # Requirements
 
-Recommended:
+### Recommended
 
 - Python 3.12+
-- AVX2 CPU
-- 8GB+ RAM
+- AVX2-capable CPU
+- 8 GB RAM or more
 - SSD storage
 
-Supported:
+### Supported Platforms
 
 - Windows 10
 - Windows 11
@@ -331,7 +306,7 @@ Supported:
 
 # Disclaimer
 
-This project is supplied without warranty.
+This project is provided without warranty.
 
 Computer vision is complicated. Video decoding is complicated. Cameras are complicated.
 
@@ -339,10 +314,10 @@ Some hardware, drivers, codecs, or camera streams may not behave exactly as expe
 
 If something breaks:
 
-- Raise a GitHub issue.
-- Consult your favourite AI.
-- Experiment.
-- Learn something new.
+1. Open a GitHub issue.
+2. Consult your favourite AI.
+3. Experiment.
+4. Learn something new.
 
 That's how this project was built.
 
@@ -370,4 +345,4 @@ for helping make modern computer vision more accessible.
 
 If you build something useful with BIPOD-OV, improve it, optimise it, or adapt it for your own use case, please consider sharing your work and helping the next person save a little time.
 
-Good luck and happy detecting.
+Good luck, and happy detecting.
