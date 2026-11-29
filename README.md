@@ -38,6 +38,7 @@ Bipod Images scans image collections, detects objects, and copies images into or
 - OpenVINO-accelerated inference
 - Intelligent resize and tile processing
 - Automatic class-based sorting
+  <img width="1353" height="441" alt="picturedsorted" src="https://github.com/user-attachments/assets/53f618b4-58c8-440b-a6c5-9711d8a22b4e" />
 - Duplicate filename protection
 - Dry-run mode
 - Detailed summary reporting
