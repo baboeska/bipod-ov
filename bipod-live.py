@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bipod Live v4.1 - supervised multi-camera event recorder (Reliability Patch).
+"""Bipod Live v4.20 - supervised multi-camera event recorder (Reliability Patch).
 
 Architecture:
   * One restartable capture process per camera (RTSP/OpenCV reconnection).
@@ -31,6 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import csv
+
 import cv2
 import numpy as np
 try:
@@ -38,7 +40,7 @@ try:
 except ImportError:  # pragma: no cover
     yaml = None  # type: ignore[assignment]
 
-VERSION = "4.1.0"
+VERSION = "4.20"
 SCRIPT_DIR = Path(__file__).resolve().parent
 LOG = logging.getLogger("bipod")
 
@@ -105,7 +107,16 @@ def validate_config(cfg: dict[str, Any]) -> None:
     if float(recording.get("max_event_seconds", 3600)) < 0:
         raise ValueError("recording.max_event_seconds must be >=0")
 
+    tracks = cfg.get("tracks", {})
+    if not isinstance(tracks, dict):
+        raise ValueError("'tracks' must be a YAML mapping")
+    if float(tracks.get("expiry_seconds", 15)) <= 0:
+        raise ValueError("tracks.expiry_seconds must be >0")
+    if float(tracks.get("min_duration_seconds", 0)) < 0:
+        raise ValueError("tracks.min_duration_seconds must be >=0")
+
     storage = cfg.get("storage", {})
+    
     trigger = float(storage.get("cleanup_trigger_percent", 95))
     target = float(storage.get("cleanup_target_percent", 85))
     if not 0 < target < trigger <= 100:
@@ -179,6 +190,37 @@ def close_mp_queue(q: Any) -> None:
     except Exception:
         pass
 
+def force_kill_tree(proc: mp.Process | None) -> None:
+    """Kill a process and all its descendants, bypassing graceful shutdown."""
+    if proc is None or not proc.is_alive():
+        return
+    pid = proc.pid
+    if pid is None:
+        return
+    if sys.platform.startswith("win"):
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except Exception:
+            LOG.debug("taskkill failed for pid %s", pid, exc_info=True)
+    else:
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    try:
+        proc.join(timeout=2.0)
+    except Exception:
+        pass
+
 
 def terminate_process(proc: mp.Process | None, stop_ev: Any = None, grace_sec: float = 5.0) -> None:
     """Gracefully stop a child process, escalating to SIGTERM then SIGKILL."""
@@ -193,8 +235,11 @@ def terminate_process(proc: mp.Process | None, stop_ev: Any = None, grace_sec: f
         if proc.is_alive():
             proc.join(timeout=grace_sec)
         if proc.is_alive():
-            proc.terminate()
-            proc.join(timeout=3.0)
+            if sys.platform.startswith("win"):
+                force_kill_tree(proc)  
+            else:
+                proc.terminate()
+                proc.join(timeout=3.0)
         if proc.is_alive() and hasattr(proc, "kill"):
             proc.kill()
             proc.join(timeout=2.0)
@@ -219,7 +264,7 @@ class HttpMjpegStream:
         self.release()
         req = urllib.request.Request(
             self.url,
-            headers={"User-Agent": "BipodLive/4.1", "Accept": "multipart/x-mixed-replace, image/jpeg, */*"},
+            headers={"User-Agent": "BipodLive/4.20", "Accept": "multipart/x-mixed-replace, image/jpeg, */*"},
         )
         try:
             self._resp = urllib.request.urlopen(req, timeout=self.open_timeout_sec)
@@ -263,11 +308,17 @@ class HttpMjpegStream:
 
                 chunk = self._resp.read(4096)
                 if not chunk:
+                    self.release()
                     return False, None
                 self._buf.extend(chunk)
                 if len(self._buf) > 4_000_000:
-                    del self._buf[:-65536]
+                    soi_last = self._buf.rfind(soi)
+                    if soi_last > 0:
+                        del self._buf[:soi_last]
+                    else:
+                        del self._buf[:-65536]
         except Exception:
+            self.release()
             return False, None
 
     def release(self) -> None:
@@ -583,13 +634,22 @@ def inference_process(
 
             tracked = trackers[name].update(det, timestamp=timestamp)
             found = sorted({model.names.get(int(c), str(c)) for c in tracked.class_id}) if len(tracked) else []
+            tracks_out: list[tuple[int, str]] = []
+            if len(tracked):
+                tracker_ids = getattr(tracked, "tracker_id", None)
+                names = model.names
+                for idx in range(len(tracked)):
+                    track_id = tracker_ids[idx] if tracker_ids is not None else None
+                    if track_id is None or int(track_id) < 0:
+                        continue
+                    class_name = names.get(int(tracked.class_id[idx]), str(tracked.class_id[idx]))
+                    tracks_out.append((int(track_id), class_name))
             done_at = time.monotonic()
             last_heartbeat = done_at
-            put_latest(output_queue, (name, generation, sequence, done_at, found, len(tracked)))
+            put_latest(output_queue, (name, generation, sequence, done_at, found, len(tracked), tracks_out))
     except BaseException:
         LOG.exception("Inference process failed")
         raise
-
 
 @dataclass
 class FramePacket:
@@ -598,10 +658,156 @@ class FramePacket:
     sequence: int
     generation: int
 
+@dataclass 
+class TrackRecord:
+    camera: str
+    session: int
+    track_id: int
+    object_class: str
+    first_seen_mono: float
+    first_seen_iso: str
+    last_seen_mono: float
+    last_seen_iso: str
+    detections: int = 1
+    
+class TrackCsvWriter:
+    """Append-only CSV of completed tracks; one writer process only."""
 
+    FIELDS = (
+        "camera", "session", "track_id", "object_class",
+        "first_seen_utc", "last_seen_utc", "duration_seconds", "detections",
+    )
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._ensure_header()
+
+    def _ensure_header(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if not self.path.exists() or self.path.stat().st_size == 0:
+                with self.path.open("w", newline="", encoding="utf-8") as fh:
+                    csv.writer(fh).writerow(self.FIELDS)
+        except OSError:
+            LOG.exception("Could not initialize track CSV at %s", self.path)
+
+    def append(self, rows: list[tuple]) -> None:
+        if not rows:
+            return
+        with self._lock:
+            try:
+                with self.path.open("a", newline="", encoding="utf-8") as fh:
+                    writer = csv.writer(fh)
+                    for row in rows:
+                        writer.writerow(row)
+            except OSError:
+                LOG.exception("Failed to append %d track rows to %s", len(rows), self.path)
+
+
+class TrackLedger:
+    """Accumulates object tracks from inference results and logs completed ones to CSV."""
+
+    def __init__(
+        self,
+        writer: TrackCsvWriter | None,
+        expiry_seconds: float = 15.0,
+        min_duration_seconds: float = 0.0,
+    ) -> None:
+        self.writer = writer
+        self.expiry_seconds = max(1.0, float(expiry_seconds))
+        self.min_duration_seconds = max(0.0, float(min_duration_seconds))
+        self.active: dict[tuple[int, str, int], TrackRecord] = {}
+        self._lock = threading.RLock()
+
+    def update(self, camera: str, session: int, tracks: list[tuple[int, str]], now_mono: float) -> None:
+        if self.writer is None:
+            return
+        now_iso = utc_now()
+        with self._lock:
+            for track_id, class_name in tracks:
+                key = (session, camera, int(track_id))
+                rec = self.active.get(key)
+                if rec is None:
+                    self.active[key] = TrackRecord(
+                        camera=camera,
+                        session=session,
+                        track_id=int(track_id),
+                        object_class=class_name,
+                        first_seen_mono=now_mono,
+                        first_seen_iso=now_iso,
+                        last_seen_mono=now_mono,
+                        last_seen_iso=now_iso,
+                        detections=1,
+                    )
+                else:
+                    rec.object_class = class_name
+                    rec.last_seen_mono = now_mono
+                    rec.last_seen_iso = now_iso
+                    rec.detections += 1
+            self._expire_locked(now_mono)
+
+    def _row_for(self, rec: TrackRecord) -> tuple | None:
+        duration = max(0.0, rec.last_seen_mono - rec.first_seen_mono)
+        if duration < self.min_duration_seconds:
+            return None
+        return (
+            rec.camera,
+            rec.session,
+            rec.track_id,
+            rec.object_class,
+            rec.first_seen_iso,
+            rec.last_seen_iso,
+            round(duration, 2),
+            rec.detections,
+        )
+
+    def expire(self, now_mono: float | None = None) -> None:
+        if self.writer is None:
+            return
+        with self._lock:
+            self._expire_locked(time.monotonic() if now_mono is None else now_mono)
+
+    def _expire_locked(self, now_mono: float) -> None:
+        rows: list[tuple] = []
+        stale = [k for k, r in self.active.items() if now_mono - r.last_seen_mono > self.expiry_seconds]
+        for key in stale:
+            rec = self.active.pop(key, None)
+            if rec is not None:
+                row = self._row_for(rec)
+                if row:
+                    rows.append(row)
+        if rows and self.writer is not None:
+            self.writer.append(rows)
+
+    def finalize_camera(self, camera: str, reason: str = "") -> None:
+        with self._lock:
+            rows: list[tuple] = []
+            for key in [k for k in self.active if k[1] == camera]:
+                rec = self.active.pop(key, None)
+                if rec is not None:
+                    row = self._row_for(rec)
+                    if row:
+                        rows.append(row)
+            if rows and self.writer is not None:
+                self.writer.append(rows)
+                LOG.info("Wrote %d track rows for camera %s (%s)", len(rows), camera, reason or "closed")
+
+    def flush(self, reason: str = "") -> None:
+        with self._lock:
+            rows: list[tuple] = []
+            for key in list(self.active):
+                rec = self.active.pop(key, None)
+                if rec is not None:
+                    row = self._row_for(rec)
+                    if row:
+                        rows.append(row)
+            if rows and self.writer is not None:
+                self.writer.append(rows)
+                LOG.info("Wrote %d track rows (%s)", len(rows), reason or "flush")
+    
 class StorageManager:
     """SQLite event index and disk space manager."""
-
     def __init__(self, cfg: dict[str, Any], output: Path):
         self.cfg = cfg
         self.output = output
@@ -613,6 +819,7 @@ class StorageManager:
         self.retention_days = max(0, int(cfg.get("retention_days", 30)))
         self.interval = max(30, int(cfg.get("cleanup_interval_minutes", 10)) * 60)
         self.lock = threading.RLock()
+        self._closed = False
         self.db = sqlite3.connect(output / "bipod-index.sqlite3", timeout=30, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=FULL")
@@ -770,14 +977,17 @@ class StorageManager:
             return
         try:
             with self.lock:
+                if self._closed:
+                    return
                 rows = self.db.execute(
                     "SELECT id, path, size, started, protected FROM events "
                     "WHERE status IN ('complete', 'recovered') ORDER BY started ASC"
                 ).fetchall()
                 acct = self.disk_accounting()
-                usage = acct["total_archive_bytes"]
+                indexed_usage = acct["indexed_bytes"]
+                total_usage = acct["total_archive_bytes"]
                 free = acct["disk_free_bytes"]
-                quota_hot = self.max_bytes > 0 and usage >= self.max_bytes * self.trigger
+                quota_hot = self.max_bytes > 0 and total_usage >= self.max_bytes * self.trigger
                 disk_hot = free < self.min_free
                 cutoff = time.time() - self.retention_days * 86400 if self.retention_days else None
                 if not (quota_hot or disk_hot or cutoff is not None):
@@ -795,13 +1005,16 @@ class StorageManager:
                             expired = datetime.fromisoformat(started).timestamp() < cutoff
                         except (ValueError, TypeError):
                             pass
-                    must_free = (disk_hot and free < self.min_free) or (quota_hot and usage > target)
+                    must_free = (disk_hot and free < self.min_free) or (
+                        quota_hot and total_usage > target and indexed_usage > 0
+                    )
                     if not expired and not must_free:
                         continue
                     try:
                         Path(raw).unlink(missing_ok=True)
                         self.db.execute("DELETE FROM events WHERE id=?", (event_id,))
-                        usage = max(0, usage - int(size))
+                        indexed_usage = max(0, indexed_usage - int(size))
+                        total_usage = max(0, total_usage - int(size))
                         free += int(size)
                         LOG.info("Removed oldest archive event %s (%d bytes)", event_id, size)
                     except OSError:
@@ -818,6 +1031,9 @@ class StorageManager:
 
     def close(self) -> None:
         with self.lock:
+            if self._closed:
+                return
+            self._closed = True
             self.db.commit()
             self.db.close()
 
@@ -856,7 +1072,7 @@ class CameraRecorder:
     def note_inference(self, generation: int, current_generation: int, result: tuple) -> None:
         if generation != current_generation:
             return
-        _, _, _, result_time, classes, count = result
+        _, _, _, result_time, classes, count, _tracks = result
         now = time.monotonic()
         self.inference_at = now
         self.inference_count += 1
@@ -931,7 +1147,9 @@ class CameraRecorder:
         writer, self.writer = self.writer, None
         tmp, final, event_id = self.tmp, self.final, self.event_id
         event_start, event_start_iso = self.event_start, self.event_start_iso
+        last_written = self.last_written
         objects_csv = ",".join(sorted(self.active_classes))
+        end_mono = last_written if last_written >= event_start else time.monotonic()
         try:
             writer.release()
             if tmp and tmp.exists():
@@ -945,7 +1163,7 @@ class CameraRecorder:
                             "path": str(final),
                             "started": event_start_iso,
                             "ended": utc_now(),
-                            "duration": max(0.0, time.monotonic() - event_start),
+                            "duration": round(max(0.0, end_mono - event_start), 2),
                             "objects": objects_csv,
                         }
                     )
@@ -1050,6 +1268,24 @@ class Supervisor:
         }
         self.storage = StorageManager(cfg.get("storage", {}), output)
         self.recorders = {name: CameraRecorder(name, cfg, output, self.storage) for name in cfg["cameras"]}
+        
+        tracks_cfg = cfg.get("tracks", {})
+        csv_path = output / str(tracks_cfg.get("csv", "tracks.csv"))
+        self.track_writer = TrackCsvWriter(csv_path) if bool(tracks_cfg.get("enabled", True)) else None
+        expiry_default = max(10.0, float(self.model_cfg.get("interval", 1.0)) * 10.0)
+        self.track_ledger = TrackLedger(
+            self.track_writer,
+            expiry_seconds=float(tracks_cfg.get("expiry_seconds", expiry_default)),
+            min_duration_seconds=float(tracks_cfg.get("min_duration_seconds", 0.0)),
+        )
+        self.inference_session = 0
+        if self.track_writer is not None:
+            LOG.info(
+                "Track CSV: %s (expiry=%.1fs, min_duration=%.2fs)",
+                csv_path,
+                self.track_ledger.expiry_seconds,
+                self.track_ledger.min_duration_seconds,
+            )
 
         self.camera_processes: dict[str, mp.Process] = {}
         self.frame_queues: dict[str, Any] = {}
@@ -1120,6 +1356,9 @@ class Supervisor:
             terminate_process(self.infer_process, grace_sec=2.0)
         close_mp_queue(self.inference_input)
         close_mp_queue(self.inference_output)
+        
+        self.track_ledger.flush(reason="inference_restart")
+        self.inference_session += 1
 
         self.inference_input = self.ctx.Queue(maxsize=max(2, len(self.recorders) * 2))
         self.inference_output = self.ctx.Queue(maxsize=max(4, len(self.recorders) * 4))
@@ -1159,6 +1398,7 @@ class Supervisor:
         self.infer_process = None
         self.inference_ready = False
         self.pending_inference.clear()
+        self.track_ledger.flush(reason="inference_restart")
         self.next_inference_restart = now + self.infer_restart_backoff
         self.infer_restart_backoff = min(60.0, self.infer_restart_backoff * 2.0)
 
@@ -1181,7 +1421,11 @@ class Supervisor:
                 LOG.debug("Ignoring stale status from %s gen=%s (active=%s): %s", name, msg_gen, self.camera_active_gen[name], status)
                 continue
 
-            self.camera_active_gen[name] = max(self.camera_active_gen[name], msg_gen)
+            previous_gen = self.camera_active_gen.get(name, 0)
+            self.camera_active_gen[name] = max(previous_gen, msg_gen)
+            if previous_gen and msg_gen > previous_gen:
+                # Tracker resets IDs on generation bump; flush old rows so IDs don't collide.
+                self.track_ledger.finalize_camera(name, f"generation_change {previous_gen}->{msg_gen}")
             self.camera_status[name] = status
             if status in ("disconnected", "worker_error", "disabled"):
                 self.latest.pop(name, None)
@@ -1189,6 +1433,7 @@ class Supervisor:
                 self.next_infer[name] = 0.0
                 self.pending_inference.pop(name, None)
                 self.recorders[name].disconnect(status)
+                self.track_ledger.finalize_camera(name, status) 
                 LOG.warning("Camera %s status=%s detail=%s", name, status, detail)
             else:
                 LOG.info("Camera %s status=%s %s", name, status, detail)
@@ -1213,7 +1458,7 @@ class Supervisor:
                 self.last_infer_heartbeat = float(result[1])
                 continue
 
-            name, generation, sequence, result_time, classes, count = result
+            name, generation, sequence, result_time, classes, count, tracks = result
             self.last_infer_heartbeat = result_time
             self.last_infer_result = result_time
             pending = self.pending_inference.get(name)
@@ -1224,6 +1469,9 @@ class Supervisor:
             if packet is None or packet.generation != generation:
                 continue
             self.recorders[name].note_inference(generation, packet.generation, result)
+            self.track_ledger.update(name, self.inference_session, tracks, result_time)
+            
+
 
     def _dispatch_inference(self, name: str, packet: FramePacket, pending_timeout: float) -> None:
         if not self.inference_ready or self.inference_input is None:
@@ -1300,6 +1548,7 @@ class Supervisor:
                             proc.exitcode,
                         )
                         self.recorders[name].disconnect("camera_process_restart")
+                        self.track_ledger.finalize_camera(name, "camera_process_restart")
                         self.latest.pop(name, None)
                         self.pending_inference.pop(name, None)
                         if proc.is_alive():
@@ -1334,7 +1583,7 @@ class Supervisor:
                 self._drain_inference()
 
                 if self.inference_ready and not self.service_ready:
-                    sd_notify("READY=1\nSTATUS=Bipod Live v4.1 running")
+                    sd_notify("READY=1\nSTATUS=Bipod Live v4.20 running")
                     self.service_ready = True
 
                 now = time.monotonic()
@@ -1375,6 +1624,7 @@ class Supervisor:
 
                 if now - last_health >= health_interval:
                     last_health = now
+                    self.track_ledger.expire(now)
                     statuses = {
                         n: {
                             "status": self.camera_status[n],
@@ -1425,7 +1675,7 @@ class Supervisor:
                     )
 
                 if now - self.last_heartbeat >= 10.0:
-                    sd_notify("WATCHDOG=1\nSTATUS=Bipod Live v4.1 operational")
+                    sd_notify("WATCHDOG=1\nSTATUS=Bipod Live v4.20 operational")
                     self.last_heartbeat = now
 
                 self.stop.wait(0.02)
@@ -1438,15 +1688,19 @@ class Supervisor:
             for recorder in self.recorders.values():
                 recorder.close()
             storage_thread.join(timeout=5.0)
-            self.storage.cleanup_once()
-            self.storage.close()
+            self.track_ledger.flush(reason="shutdown")
+            if not storage_thread.is_alive():
+                self.storage.cleanup_once()
+                self.storage.close()
+            else:
+                LOG.warning("Storage manager thread did not exit within timeout; skipping final cleanup")
             for q in list(self.frame_queues.values()) + [
                 self.status_queue,
                 self.inference_input,
                 self.inference_output,
             ]:
                 close_mp_queue(q)
-            sd_notify("STOPPING=1\nSTATUS=Bipod Live v4.1 stopped")
+            sd_notify("STOPPING=1\nSTATUS=Bipod Live v4.20 stopped")
 
 
 def run_self_test() -> int:
@@ -1489,18 +1743,57 @@ def run_self_test() -> int:
         # 4. Recorder isolation
         sm2 = StorageManager({"enabled": True, "max_size_gb": 1, "minimum_free_disk_gb": 0}, out)
         rec = CameraRecorder("cam1", valid_cfg, out, sm2)
-        rec.note_inference(1, 1, ("cam1", 1, 1, time.monotonic(), ["person"], 1))
+        rec.note_inference(1, 1, ("cam1", 1, 1, time.monotonic(), ["person"], 1, [(7, "person")]))
         pkt = FramePacket(np.zeros((64, 64, 3), dtype=np.uint8), time.monotonic(), 1, 1)
         rec.consume(pkt)
         rec.close()
         sm2.close()
+        
+        # 5. Track ledger → CSV export
+        csv_path = out / "tracks.csv"
+        ledger = TrackLedger(TrackCsvWriter(csv_path), expiry_seconds=5.0)
+        t0 = time.monotonic()
+        ledger.update("cam1", 1, [(7, "person"), (8, "car")], t0)
+        ledger.update("cam1", 1, [(7, "person")], t0 + 1.0)
+        ledger.update("cam1", 1, [], t0 + 10.0)   # expiry sweep
+        ledger.flush(reason="selftest")
+        rows = csv_path.read_text(encoding="utf-8").splitlines()
+        assert rows[0].split(",")[:4] == ["camera", "session", "track_id", "object_class"], rows[0]
+        assert len(rows) == 3, rows
+        person_row = next(r for r in rows[1:] if r.startswith("cam1,1,7,person"))
+        assert person_row.split(",")[6] == "1.0", person_row
+        assert any(r.startswith("cam1,1,8,car") for r in rows[1:]), rows
 
-    print("Bipod Live v4.1 built-in self-test PASSED")
+        # 6. StorageManager cleanup & .protect preservation
+        sm3 = StorageManager(
+            {
+                "enabled": True,
+                "max_size_gb": 0.00001,  # ~10.7 KB quota
+                "minimum_free_disk_gb": 0,
+                "cleanup_trigger_percent": 90,
+                "cleanup_target_percent": 50,
+                "retention_days": 30,
+            },
+            out,
+        )
+        old_ev = out / "cam1_20260101_000010_cccccccccccc.mp4"
+        prot_ev = out / "cam1_20260101_000011_dddddddddddd.mp4"
+        old_ev.write_bytes(b"\x00" * 16384)
+        prot_ev.write_bytes(b"\x00" * 16384)
+        prot_ev.with_suffix(".mp4.protect").write_text("keep", encoding="utf-8")
+        sm3.register({"id": "cccccccccccc", "camera": "cam1", "path": str(old_ev), "started": "2026-01-01T00:00:10+00:00", "ended": "2026-01-01T00:00:20+00:00", "duration": 10.0})
+        sm3.register({"id": "dddddddddddd", "camera": "cam1", "path": str(prot_ev), "started": "2026-01-01T00:00:11+00:00", "ended": "2026-01-01T00:00:21+00:00", "duration": 10.0})
+        sm3.cleanup_once()
+        assert not old_ev.exists(), "Old unprotected event above quota should be deleted"
+        assert prot_ev.exists(), "Protected event must not be deleted"
+        sm3.close()
+
+    print("Bipod Live v4.20 built-in self-test PASSED")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Bipod Live v4.1 supervised event recorder")
+    parser = argparse.ArgumentParser(description="Bipod Live v4.20 supervised event recorder")
     parser.add_argument("-c", "--config", default="bipod-live-config.yaml")
     parser.add_argument("--check-config", action="store_true", help="validate config and model path then exit")
     parser.add_argument("--self-test", action="store_true", help="run built-in reliability self-tests then exit")
@@ -1568,6 +1861,9 @@ def main() -> int:
             supervisor.thread_stop.set()
         else:
             LOG.warning("Forced exit requested on repeated signal %s", signum)
+            for proc in list(supervisor.camera_processes.values()):
+                force_kill_tree(proc)
+            force_kill_tree(supervisor.infer_process)
             os._exit(1)
 
     signal.signal(signal.SIGINT, request_stop)
