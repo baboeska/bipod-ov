@@ -157,10 +157,13 @@ def predict_frame(img, args, yolo_predict, slicer):
         return slicer(img), img
 
     return yolo_predict(img), img
-
-
 def process_video(video_path, args, snapshot_dir, yolo_predict, slicer, class_names):
+    """
+    Process one video: detect + track, and write ONE highest-confidence
+    cropped snapshot PER TRACK (not per video).
+    """
     video_basename = os.path.basename(video_path)
+    video_stem = Path(video_basename).stem
     active_tracks = {}
 
     with av.open(video_path) as container:
@@ -210,24 +213,29 @@ def process_video(video_path, args, snapshot_dir, yolo_predict, slicer, class_na
                         class_name = str(class_names.get(cls_idx, cls_idx))
                         conf_float = float(conf)
 
-                        is_new_peak = False
-
+                        # ---- per-track bookkeeping -----------------------
                         if track_id not in active_tracks:
+                            # Register the track. peak_conf starts at -1 so the
+                            # very first observation always takes the snapshot
+                            # path (equivalent to old is_new_peak=True on create).
                             active_tracks[track_id] = {
-                                "class_name": class_name,
+                                "class_name": class_name,   # locked in at first sight
                                 "start_time": timestamp_sec,
-                                "last_seen": timestamp_sec,
-                                "peak_conf": conf_float,
+                                "last_seen":  timestamp_sec,
+                                "peak_conf":  -1.0,
+                                "peak_time":  timestamp_sec,
                                 "snapshot_file": "",
                             }
-                            is_new_peak = True
-                        else:
-                            active_tracks[track_id]["last_seen"] = timestamp_sec
-                            if conf_float > active_tracks[track_id]["peak_conf"]:
-                                active_tracks[track_id]["peak_conf"] = conf_float
-                                is_new_peak = True
 
-                        if is_new_peak:
+                        track = active_tracks[track_id]
+                        track["last_seen"] = timestamp_sec
+
+                        # Only (re)write the snapshot when this frame is the
+                        # highest-confidence view of THIS track so far.
+                        if conf_float > track["peak_conf"]:
+                            track["peak_conf"] = conf_float
+                            track["peak_time"] = timestamp_sec
+
                             x1, y1, x2, y2 = map(int, xyxy)
                             pad_x = int((x2 - x1) * 0.1)
                             pad_y = int((y2 - y1) * 0.1)
@@ -239,19 +247,24 @@ def process_video(video_path, args, snapshot_dir, yolo_predict, slicer, class_na
 
                             crop = proc_img[cy1:cy2, cx1:cx2]
                             if crop.size > 0:
+                                # Use the STORED class_name so the filename
+                                # stays stable even if the model flips labels
+                                # mid-track (avoids duplicate per-class files).
                                 snap_name = (
-                                    f"{Path(video_basename).stem}"
-                                    f"_track{track_id}_{class_name}.jpg"
+                                    f"{video_stem}"
+                                    f"_track{track_id}_{track['class_name']}.jpg"
                                 )
                                 snap_path = os.path.join(snapshot_dir, snap_name)
-                                cv2.imwrite(snap_path, crop)
-                                active_tracks[track_id]["snapshot_file"] = snap_name
+                                # Only claim the snapshot if the write succeeded.
+                                if cv2.imwrite(snap_path, crop):
+                                    track["snapshot_file"] = snap_name
 
                 frame_idx += 1
 
         except Exception as e:
             raise RuntimeError(f"Error decoding frames in {video_basename}: {e}")
 
+    # ---- build per-track events (unchanged output schema) ----
     class_counts = Counter()
     for data in active_tracks.values():
         class_counts[data["class_name"]] += 1
@@ -261,14 +274,14 @@ def process_video(video_path, args, snapshot_dir, yolo_predict, slicer, class_na
     events = []
     for track_id, data in active_tracks.items():
         start_sec = round(float(data["start_time"]), 3)
-        end_sec = round(float(data["last_seen"]), 3)
+        end_sec   = round(float(data["last_seen"]),  3)
         events.append({
             "video_file": video_basename,
             "video_primary_class": video_primary_class,
             "class_name": data["class_name"],
             "start_time_sec": start_sec,
-            "end_time_sec": end_sec,
-            "duration_sec": round(max(0.0, end_sec - start_sec), 3),
+            "end_time_sec":   end_sec,
+            "duration_sec":   round(max(0.0, end_sec - start_sec), 3),
             "peak_confidence": round(float(data["peak_conf"]), 4),
             "track_id": track_id,
             "snapshot_file": data["snapshot_file"],
