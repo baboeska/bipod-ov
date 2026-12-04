@@ -1263,7 +1263,7 @@ class Supervisor:
         self.ctx = mp.get_context("spawn")
         self.stop = self.ctx.Event()
         self.thread_stop = threading.Event()
-        self.status_queue = self.ctx.Queue(maxsize=64)
+        self.status_queues: dict[str, Any] = {}
         self.inference_input: Any = None
         self.inference_output: Any = None
         self.model_path = str(model_path)
@@ -1330,8 +1330,10 @@ class Supervisor:
         if old:
             terminate_process(old, old_ev, grace_sec=2.0)
         close_mp_queue(self.frame_queues.get(name))
+        close_mp_queue(self.status_queues.get(name))
 
         q = self.ctx.Queue(maxsize=2)
+        sq = self.ctx.Queue(maxsize=16)
         ev = self.ctx.Event()
         self.camera_generation[name] += 1
         base_gen = self.camera_generation[name] * 1_000_000
@@ -1339,13 +1341,14 @@ class Supervisor:
 
         p = self.ctx.Process(
             target=camera_process,
-            args=(name, self.cfg["cameras"][name]["source"], self.cfg, base_gen, ev, q, self.status_queue),
+            args=(name, self.cfg["cameras"][name]["source"], self.cfg, base_gen, ev, q, sq),
             name=f"bipod-camera-{name}",
             daemon=True,
         )
         p.start()
         now = time.monotonic()
         self.frame_queues[name] = q
+        self.status_queues[name] = sq
         self.camera_stop[name] = ev
         self.camera_processes[name] = p
         self.camera_status[name] = "connecting"
@@ -1410,41 +1413,38 @@ class Supervisor:
         self.infer_restart_backoff = min(60.0, self.infer_restart_backoff * 2.0)
 
     def _drain_status(self) -> None:
-        while True:
-            try:
-                item = self.status_queue.get_nowait()
-            except queue.Empty:
-                break
-            if len(item) == 4:
-                name, msg_gen, status, detail = item
-            else:
-                name, status, detail = item
-                msg_gen = self.camera_active_gen.get(name, 0)
-
-            if name not in self.recorders:
-                continue
-            # Ignore stale status events from superseded worker generations.
-            if msg_gen < self.camera_active_gen.get(name, 0):
-                LOG.debug("Ignoring stale status from %s gen=%s (active=%s): %s", name, msg_gen, self.camera_active_gen[name], status)
-                continue
-
-            previous_gen = self.camera_active_gen.get(name, 0)
-            self.camera_active_gen[name] = max(previous_gen, msg_gen)
-            if previous_gen and msg_gen > previous_gen:
-                # Tracker resets IDs on generation bump; flush old rows so IDs don't collide.
-                self.track_ledger.finalize_camera(name, f"generation_change {previous_gen}->{msg_gen}")
-            self.camera_status[name] = status
-            if status in ("disconnected", "worker_error", "disabled"):
-                self.latest.pop(name, None)
-                self.last_infer_sequence[name] = 0
-                self.next_infer[name] = 0.0
-                self.pending_inference.pop(name, None)
-                self.recorders[name].disconnect(status)
-                self.track_ledger.finalize_camera(name, status) 
-                LOG.warning("Camera %s status=%s detail=%s", name, status, detail)
-            else:
-                LOG.info("Camera %s status=%s %s", name, status, detail)
-
+        for cam_name, sq in list(self.status_queues.items()):
+            while True:
+                try:
+                    item = sq.get_nowait()
+                except (queue.Empty, EOFError, OSError, ValueError):
+                    break
+                if len(item) == 4:
+                    name, msg_gen, status, detail = item
+                else:
+                    name, status, detail = item
+                    msg_gen = self.camera_active_gen.get(cam_name, 0)
+                if name not in self.recorders:
+                    continue
+                if msg_gen < self.camera_active_gen.get(name, 0):
+                    LOG.debug("Ignoring stale status from %s gen=%s (active=%s): %s", name, msg_gen, self.camera_active_gen[name], status)
+                    continue
+                previous_gen = self.camera_active_gen.get(name, 0)
+                self.camera_active_gen[name] = max(previous_gen, msg_gen)
+                if previous_gen and msg_gen > previous_gen:
+                    self.track_ledger.finalize_camera(name, f"generation_change {previous_gen}->{msg_gen}")
+                self.camera_status[name] = status
+                if status in ("disconnected", "worker_error", "disabled"):
+                    self.latest.pop(name, None)
+                    self.last_frame_seen_at[name] = 0.0
+                    self.last_infer_sequence[name] = 0
+                    self.next_infer[name] = 0.0
+                    self.pending_inference.pop(name, None)
+                    self.recorders[name].disconnect(status)
+                    self.track_ledger.finalize_camera(name, status)
+                    LOG.warning("Camera %s status=%s detail=%s", name, status, detail)
+                else:
+                    LOG.info("Camera %s status=%s %s", name, status, detail)
     def _drain_inference(self) -> None:
         if self.inference_output is None:
             return
@@ -1701,8 +1701,7 @@ class Supervisor:
                 self.storage.close()
             else:
                 LOG.warning("Storage manager thread did not exit within timeout; skipping final cleanup")
-            for q in list(self.frame_queues.values()) + [
-                self.status_queue,
+            for q in list(self.frame_queues.values()) + list(self.status_queues.values()) + [
                 self.inference_input,
                 self.inference_output,
             ]:
