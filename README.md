@@ -371,3 +371,11 @@ for helping make modern computer vision more accessible.
 If you build something useful with BIPOD-OV, improve it, optimise it, or adapt it for your own use case, please consider sharing your work and helping the next person save a little time.
 
 Good luck, and happy detecting. Do good things.
+
+---
+
+# Disclaimer
+
+This software is provided as-is without warranty.
+
+Users are responsible for complying with all local laws, regulations, privacy requirements and surveillance legislation applicable in their jurisdiction.
