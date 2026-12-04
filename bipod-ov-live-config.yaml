@@ -4,7 +4,7 @@
 
 cameras:
   cam_front:
-    source: "http://192.168.2.10:81/stream"
+    source: "http://192.168.50.10:81/stream"
     # Optional per-camera overrides:
     # confidence: 0.45
     # interval: 1.5
@@ -12,7 +12,7 @@ cameras:
     # classes: ["person", "car", "dog"]
 
   cam_back:
-    source: "http://192.168.2.20:81/stream"
+    source: "http://192.168.50.20:81/stream"
 
 capture:
   open_timeout_ms: 10000
@@ -91,3 +91,11 @@ logging:
   level: "INFO"
   max_bytes: 10000000
   backup_count: 5
+
+meshtastic:
+  enabled: false
+  port: ""
+  channel_index: 0
+  classes: ["person"]
+  cooldown_seconds: 60
+  prefix: "Bipod"
